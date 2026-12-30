@@ -133,6 +133,7 @@ The scoreboard's own policy is on [its page](SCOREBOARD.md#where-it-runs).
 It starts a pod labelled like each fenced part, and shows what each reaches and what it does not:
 
 - a worker;
+- the console, which reaches Postgres and the collector and nothing else, and the migrations, which reach Postgres alone;
 - a runner's agent and prepare pods;
 - the analysis Job;
 - the app, which reaches flagd's sync port and not its others, its management port among them, where a worker does not reach flagd at all (flagd's own fence is seen from outside: `flagd-images` admits no other image to start there);
@@ -146,7 +147,7 @@ It starts a pod labelled like each fenced part, and shows what each reaches and 
 - the Postgres exporter, which reaches Postgres and nothing else;
 - a pod in `telemetry` that is none of its backends, answering on their ports, which no reader of telemetry reaches, and which itself reaches neither Prometheus nor any of the platform's metrics.
 
-The workers' own checks (the gateway, the GitHub worker, triage, the intake, the log watcher, the line, the traffic generator, the probes, the crawler, the admin service, the red-team harness, the dependency sense and the scoreboard) run from a short-lived probe pod made from each worker's live Deployment, never inside the worker, whose memory a second Node beside its own could exhaust. The probe pod keeps everything a network policy selects on or that decides where the pod can reach (namespace, labels, DNS, hosts, image, security contexts) and idles in place of the worker's code, with its own small memory limit and no service account token. It is never ready, so the worker's Service sends it nothing. So the checks prove the worker's fences, and not that the worker's own code keeps to them.
+The workers' own checks (the gateway, the GitHub worker, triage, the intake, the log watcher, the line, the traffic generator, the probes, the crawler, the admin service, the red-team harness, the dependency sense and the scoreboard) and the console's run from a short-lived probe pod made from each one's live Deployment, never inside the worker, whose memory a second Node beside its own could exhaust. The probe pod keeps everything a network policy selects on or that decides where the pod can reach (namespace, labels, DNS, hosts, image, security contexts) and idles in place of the worker's code, with its own small memory limit and no service account token. It is never ready, so the worker's Service sends it nothing. So the checks prove the worker's fences, and not that the worker's own code keeps to them. The migrations' probe pod is made the same way from their Job, without the labels the Job's controller gives its own pods, so that the controller does not take it for one.
 
 Each reader of telemetry queries the backends it reads through the proxy, and through it cannot push metrics or logs, have Prometheus reload or flush Tempo; Prometheus, asked directly by Argo Rollouts' controller, will not reload either.
 

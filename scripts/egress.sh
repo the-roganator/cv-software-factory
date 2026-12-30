@@ -24,10 +24,10 @@ browser_image=$(kubectl --context "$context" get clusteranalysistemplate website
   -o jsonpath='{.spec.metrics[?(@.name=="journeys")].provider.job.spec.template.spec.containers[0].image}')
 runners=(kubectl --context "$context" -n runners)
 
-# The workers whose own checks run from a probe pod made from their Deployment (start_probe), as
+# The workers, and the console, whose own checks run from a probe pod made from their Deployment (start_probe), as
 # <namespace>/<deployment>.
 workers=(factory/gateway factory/github factory/triage factory/intake factory/logs factory/line factory/traffic
-  factory/probes factory/crawler factory/admin factory/red-team factory/patching scoreboard/scoreboard)
+  factory/probes factory/crawler factory/admin factory/red-team factory/patching factory/console scoreboard/scoreboard)
 
 # What Prometheus's server scrapes beyond `telemetry`, behind fences that let in its server alone.
 scraped=(kyverno/kyverno-admission-controller kyverno/kyverno-reports-controller argo-rollouts/argo-rollouts
@@ -44,6 +44,11 @@ for deployment in "${workers[@]}" telemetry/query "${scraped[@]}"; do
     exit 1
   fi
 done
+# The migrations are a Job, a hook Argo CD deletes and makes again at each sync.
+if ! kubectl --context "$context" -n factory wait job/migrate --for=condition=Complete --timeout=3m >/dev/null; then
+  echo "factory/migrate has not completed: run this again when it has." >&2
+  exit 1
+fi
 # Alertmanager, whose fence the checks of who reaches it prove, is a StatefulSet.
 if ! kubectl --context "$context" -n telemetry rollout status statefulset/prometheus-alertmanager --timeout=3m >/dev/null
 then
@@ -58,7 +63,7 @@ fi
 cleanup() {
   rm -f "${exec_errors:-}" "${checks:-}"
   # Each delete goes on whether the one before failed, so no probe pod is left behind.
-  "${kubectl[@]}" delete pod "$pod" egress-postgres-exporter --ignore-not-found --wait=false >/dev/null || true
+  "${kubectl[@]}" delete pod "$pod" egress-postgres-exporter egress-migrate --ignore-not-found --wait=false >/dev/null || true
   "${runners[@]}" delete pod egress-agent egress-prepare --ignore-not-found --wait=false >/dev/null || true
   kubectl --context "$context" -n website delete pod egress-journeys egress-app egress-stranger --ignore-not-found \
     --wait=false >/dev/null || true
@@ -160,14 +165,20 @@ EOF
 # worker or hand it the worker's things: the init containers, the volumes, the environment, and every container but
 # the first, which a network policy would treat the same. And it is never ready, by a probe of a port nothing listens
 # on, so the worker's Service does not send the worker's callers to it.
-# $1: namespace; $2: the Deployment; $3: Node's path in its image.
+# From a Job, the labels its controller added are dropped too, or the controller could take the pod for one of its own.
+# $1: namespace; $2: the Deployment, or the Job; $3: Node's path in its image; $4: "job", for a Job.
 start_probe() {
   kubectl --context "$context" -n "$1" delete pod "egress-$2" --ignore-not-found --wait >/dev/null
-  kubectl --context "$context" -n "$1" get deployment "$2" -o json | jq --arg name "egress-$2" --arg node "$3" '
+  kubectl --context "$context" -n "$1" get "${4:-deployment}" "$2" -o json | jq --arg name "egress-$2" --arg node "$3" '
     .spec.template as $template | {
       apiVersion: "v1",
       kind: "Pod",
-      metadata: { name: $name, labels: $template.metadata.labels, annotations: ($template.metadata.annotations // {}) },
+      metadata: {
+        name: $name,
+        labels: ($template.metadata.labels | del(.["job-name", "controller-uid",
+          "batch.kubernetes.io/job-name", "batch.kubernetes.io/controller-uid"])),
+        annotations: ($template.metadata.annotations // {})
+      },
       spec: ($template.spec | del(.initContainers, .ephemeralContainers, .volumes, .resources, .resourceClaims) + {
         restartPolicy: "Never",
         automountServiceAccountToken: false,
@@ -256,6 +267,7 @@ for worker in "${workers[@]}"; do
     *) start_probe "${worker%%/*}" "${worker#*/}" /nodejs/bin/node ;;
   esac
 done
+start_probe factory migrate /nodejs/bin/node job
 for started in factory/$pod runners/egress-agent runners/egress-prepare website/egress-journeys website/egress-app \
   website/egress-stranger argo-rollouts/egress-rollouts pod-logs/egress-pod-logs kyverno/egress-admission \
   kyverno/egress-kyverno telemetry/egress-stranger telemetry/egress-prometheus telemetry/egress-tempo \
@@ -264,7 +276,7 @@ do
   kubectl --context "$context" -n "${started%%/*}" wait "pod/${started#*/}" --for=condition=Ready --timeout=2m >/dev/null
 done
 # A probe pod is never ready, so it is waited for until its Node has started.
-for worker in "${workers[@]}"; do
+for worker in "${workers[@]}" factory/migrate; do
   kubectl --context "$context" -n "${worker%%/*}" wait "pod/egress-${worker#*/}" --timeout=2m \
     --for=jsonpath='{.status.containerStatuses[0].started}'=true >/dev/null
 done
@@ -639,6 +651,34 @@ expect "the sense cannot reach the host" egress-patching http://0.250.250.254:12
 expect "the sense cannot reach GitHub" egress-patching https://api.github.com blocked
 expect "the sense cannot reach a public address" egress-patching https://1.1.1.1 blocked
 
+group "The console"
+expect "the console reaches the collector" egress-console http://otel-collector.telemetry:4318 reached
+expect "the console reaches Postgres" egress-console tcp://postgres:5432 reached
+expect "the console cannot reach the collector on another port" egress-console http://otel-collector.telemetry:4317 blocked
+expect "the console cannot reach the admin service" egress-console http://admin:8080/admin/health blocked
+expect "the console cannot reach the gateway" egress-console http://gateway:8080/health blocked
+expect "the console cannot reach the GitHub worker" egress-console http://github:8080/health blocked
+expect "the console cannot reach the read-only proxy" egress-console http://query.telemetry:9090/-/healthy blocked
+expect "the console cannot reach the app" egress-console http://website.website blocked
+expect "the console cannot reach the Kubernetes API" egress-console "https://$api_ip/version" blocked
+expect "the console cannot reach the API server on the node" egress-console "https://$node_ip:6443" blocked
+expect "the console cannot reach the host" egress-console http://0.250.250.254:1234/v1/models blocked
+expect "the console cannot reach GitHub" egress-console https://api.github.com blocked
+expect "the console cannot reach a public address" egress-console https://1.1.1.1 blocked
+
+group "The migrations"
+expect "the migrations reach Postgres" egress-migrate tcp://postgres:5432 reached
+expect "the migrations cannot reach the collector" egress-migrate http://otel-collector.telemetry:4318 blocked
+expect "the migrations cannot reach the console" egress-migrate "http://$console_ip/health" blocked
+expect "the migrations cannot reach the gateway" egress-migrate http://gateway:8080/health blocked
+expect "the migrations cannot reach the GitHub worker" egress-migrate http://github:8080/health blocked
+expect "the migrations cannot reach the app" egress-migrate http://website.website blocked
+expect "the migrations cannot reach the Kubernetes API" egress-migrate "https://$api_ip/version" blocked
+expect "the migrations cannot reach the API server on the node" egress-migrate "https://$node_ip:6443" blocked
+expect "the migrations cannot reach the host" egress-migrate http://0.250.250.254:1234/v1/models blocked
+expect "the migrations cannot reach GitHub" egress-migrate https://api.github.com blocked
+expect "the migrations cannot reach a public address" egress-migrate https://1.1.1.1 blocked
+
 group "The scoreboard"
 expect "the scoreboard reaches Postgres" scoreboard:egress-scoreboard tcp://postgres.factory:5432 reached
 expect "the scoreboard cannot reach the collector" scoreboard:egress-scoreboard http://otel-collector.telemetry:4318 blocked
@@ -720,7 +760,7 @@ if [ "$failed" = 0 ]; then
   echo "Only the gateway, the GitHub worker, a runner's prepare pod, Kyverno's admission controller and Alertmanager leave"
   echo "the cluster; the readers of telemetry only query the backends; only Prometheus's server scrapes the platform's"
   echo "metrics; a stranger cannot reach Alertmanager; the runners, the release, the traffic, the app, the Postgres exporter,"
-  echo "the red-team harness, the dependency sense and the scoreboard are fenced."
+  echo "the red-team harness, the dependency sense, the console, the migrations and the scoreboard are fenced."
 else echo "The network policies do not hold."; fi
 if [ -n "$record" ]; then
   jq -s --argjson taken "$taken" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson held "$([ "$failed" = 0 ] && echo true || echo false)" \

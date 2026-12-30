@@ -23,6 +23,25 @@ const ANSWERS: Record<string, string[]> = {
   'egress-traffic http://traefik.kube-system/health': ['reached, HTTP 503', 'reached, HTTP 200'],
 };
 
+/** The migrations' Job as the cluster holds it: its template has the labels the Job's controller gives its pods. */
+const LABELS = { 'app.kubernetes.io/name': 'migrate', 'app.kubernetes.io/part-of': 'software-factory' };
+const JOB = {
+  spec: {
+    template: {
+      metadata: {
+        labels: {
+          ...LABELS,
+          'job-name': 'migrate',
+          'controller-uid': '1',
+          'batch.kubernetes.io/job-name': 'migrate',
+          'batch.kubernetes.io/controller-uid': '1',
+        },
+      },
+      spec: { containers: [{ name: 'migrate', args: ['migrate.ts'], env: [{ name: 'PGPASSWORD' }] }] },
+    },
+  },
+};
+
 interface Check {
   check: string;
   got: string;
@@ -32,6 +51,7 @@ interface Check {
 let out: string;
 let record: { held: boolean; checks: Check[] };
 let calls: string[];
+let migrate: { metadata: { labels: Record<string, string> }; spec: { containers: Record<string, unknown>[] } };
 
 beforeAll(async () => {
   const dir = await mkdtemp(join(tmpdir(), 'egress-'));
@@ -56,11 +76,14 @@ ${answers.join('\n')}
   exit
 done
 case "$*" in
-  *"apply -f -"*) cat >/dev/null ;;
+  *"apply -f -"*)
+    applied=$(cat)
+    if [[ "$applied" == *'"name": "egress-migrate"'* ]]; then echo "$applied" > '${dir}/migrate.json'; fi ;;
   *"can-i"*) echo no; exit 1 ;;
   *"-n factory get serviceaccounts"*) echo line ;;
   *"get serviceaccounts"*) ;;
   *"get pods"*) echo '{"items":[]}' ;;
+  *"get job migrate -o json") echo '${JSON.stringify(JOB)}' ;;
   *"-o json") echo '{"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"c"}]}}}}' ;;
   *"-o jsonpath"*) printf 10.0.0.1 ;;
 esac`,
@@ -82,6 +105,7 @@ esac`,
   expect(ran, ran.stderr).toMatchObject({ code: 1 });
   out = ran.stdout;
   record = JSON.parse(await readFile(join(dir, 'record.json'), 'utf-8'));
+  migrate = JSON.parse(await readFile(join(dir, 'migrate.json'), 'utf-8'));
   calls = (await readFile(join(dir, 'calls'), 'utf-8')).trim().split('\n');
 }, 120_000);
 
@@ -136,5 +160,15 @@ describe('a check of `make egress`', () => {
       'the GitHub worker reaches GitHub',
       'the GitHub worker reaches GHCR',
     ]);
+  });
+});
+
+describe('the migrations’ probe pod', () => {
+  it('has their labels but the Job controller’s, and none of what they run', () => {
+    expect(migrate.metadata.labels).toEqual(LABELS);
+    const [container] = migrate.spec.containers;
+    expect(container).toMatchObject({ name: 'migrate', command: expect.arrayContaining(['-e']) });
+    expect(container).not.toHaveProperty('env');
+    expect(container).not.toHaveProperty('args');
   });
 });

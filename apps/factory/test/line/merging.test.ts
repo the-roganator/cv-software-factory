@@ -228,15 +228,13 @@ describe('the line’s merge, by the review gate’s verdict and the autonomy le
       type: 'improvement.requested',
       payload: { words: 'Sort the products by price, cheapest first.', steppedUp: true },
     };
+    const approved: LineEvent[] = [
+      { type: 'hold.started', payload: { stage: 'plan', kind: 'approval', cause: 'spec', reason: 'Its spec' } },
+      { type: 'hold.answered', payload: { decision: 'approved' } },
+    ];
     const never = {
-      improvement: [
-        request,
-        spec(),
-        { type: 'hold.started', payload: { stage: 'plan', kind: 'approval', cause: 'spec', reason: 'An improvement' } },
-        { type: 'hold.answered', payload: { decision: 'approved' } },
-        ...ready.slice(2),
-      ] as LineEvent[],
-      'out of scope': [ticket, spec(['out-of-scope']), pushed(), ...gates(), reviewed(), summarised],
+      improvement: [request, spec(), ...approved, ...ready.slice(2)],
+      'out of scope': [ticket, spec(['out-of-scope']), ...approved, ...ready.slice(2)],
       'red team': [ticket, spec(), pushed('factory/red-team-test-1a2b3c4d'), ...gates(), reviewed(), summarised],
     };
     for (const [what, events] of Object.entries(never)) {

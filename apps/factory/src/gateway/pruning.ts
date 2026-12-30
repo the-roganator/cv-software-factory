@@ -25,11 +25,6 @@ export interface PruneOptions {
   sql: Sql;
   /** The folder the gateway records cassettes in. */
   dir: string;
-  /**
-   * The usual rule for agents' cassettes alone: a gateway with no TypeSafe key replays Jev's calls from the folder, so
-   * theirs, and a file no call names, which could be one of them, go by the report rule only.
-   */
-  agentsOnly?: boolean;
   now?: Date;
   keepDays?: number;
   /** How long a cassette that may hold a visitor's report is kept at most. */
@@ -46,7 +41,6 @@ export interface Pruned {
 export async function pruneCassettes({
   sql,
   dir,
-  agentsOnly = false,
   now = new Date(),
   keepDays = CASSETTES.keepDays,
   reportDays = REPORT_TEXT.cassetteDays,
@@ -68,16 +62,12 @@ export async function pruneCassettes({
     if (await unwritten(name, either)) old.push({ name, key });
   }
   const keys = old.flatMap(({ key }) => (key ? [key] : []));
-  const named = keys.length ? await dueOf(sql, keys, before, reportsBefore, agentsOnly) : new Map<string, Due>();
+  const named = keys.length ? await dueOf(sql, keys, before, reportsBefore) : new Map<string, Due>();
   const pruned: Pruned = { deleted: 0, failed: 0 };
   for (const { name, key } of old) {
     const calls = key ? named.get(key) : undefined;
-    // A file no call names goes, unless it could be a judgement replayed from here; but not past a report's time.
-    const since = calls
-      ? latest([...(calls.usual ? [before] : []), ...(calls.report ? [reportsBefore] : [])])
-      : agentsOnly
-        ? reportsBefore
-        : either;
+    // A file no call names goes by either rule, as it could be one of Jev's.
+    const since = calls ? latest([...(calls.usual ? [before] : []), ...(calls.report ? [reportsBefore] : [])]) : either;
     if (!since) continue;
     if (!(await unwritten(name, since))) continue;
     try {
@@ -104,19 +94,12 @@ const latest = (dates: Date[]): Date | undefined =>
 /**
  * Of these cassettes, each some call names, and whether it is due to go: not with a call since `before`, nor for a
  * work item not closed as long (its last end is not a close, as `lastEnd` has it, or its last close was appended
- * since). With `agentsOnly`, one any judgement names is not due by that rule. One any judgement names is due anyway
- * with no call since `reportsBefore`, as it may hold a visitor's report.
+ * since). One any judgement names is due anyway with no call since `reportsBefore`, as it may hold a visitor's report.
  */
-async function dueOf(
-  sql: Sql,
-  keys: string[],
-  before: Date,
-  reportsBefore: Date,
-  agentsOnly: boolean,
-): Promise<Map<string, Due>> {
+async function dueOf(sql: Sql, keys: string[], before: Date, reportsBefore: Date): Promise<Map<string, Due>> {
   const rows = await sql<{ cassette: string; due: boolean; report: boolean }[]>`
     with calls as (
-      select cassette, max(at) as last_call, bool_and(question_set = 'messages') as agents,
+      select cassette, max(at) as last_call, bool_or(question_set <> 'messages') as judged,
              array_agg(distinct work_item) filter (where work_item is not null) as items
       from model_calls where cassette = any(${keys}::text[]) group by cassette
     ),
@@ -128,9 +111,9 @@ async function dueOf(
              where closed.work_item = items.work_item and closed.type = 'work-item.closed') >= ${before}
     )
     select cassette,
-           last_call < ${before} and (agents or not ${agentsOnly})
+           last_call < ${before}
              and not exists (select 1 from open where open.work_item = any(calls.items)) as due,
-           not agents and last_call < ${reportsBefore} as report
+           judged and last_call < ${reportsBefore} as report
     from calls`;
   return new Map(rows.map((row) => [row.cassette, { usual: row.due, report: row.report }]));
 }

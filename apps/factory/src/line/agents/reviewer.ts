@@ -32,7 +32,7 @@ import {
   refuseMentions,
   words,
 } from './agent.ts';
-import { contradictedList, flagLine, side } from './coder.ts';
+import { contradictedList, flagLine, side } from './coder-prompt.ts';
 import { type Asked, askedLines, askedName, askedTitle, numbered, reported, type Signal } from './evidence.ts';
 
 export interface ReviewerInput {

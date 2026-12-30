@@ -23,7 +23,8 @@ import { CODEOWNERS_PATHS, changesManifest, protectedFrom } from '../../github/p
 import type { Fenced } from '../../runners/scope.ts';
 import { oneRunWorkItem } from '../../runners/smoke.ts';
 import { type AgentDefinition, stepFrom } from '../agents/agent.ts';
-import { type CoderInput, coderInputAfterRefusal, fenceFor } from '../agents/coder.ts';
+import { coderInputAfterRefusal, fenceFor } from '../agents/coder.ts';
+import type { CoderInput } from '../agents/coder-prompt.ts';
 import { AGENTS } from '../agents/index.ts';
 import { LIMITS, type LineAgent } from '../machine.ts';
 import { APP_REPOSITORY } from '../worker.ts';

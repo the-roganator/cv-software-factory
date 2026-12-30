@@ -49,7 +49,7 @@ describe('the files a release changes', () => {
       // version line, whose value is no pin.
       'apps/factory/src/github/paths.ts',
       // The coder's prompt, which tells it to move a dependency's range in package.json and never the lockfile.
-      'apps/factory/src/line/agents/coder.ts',
+      'apps/factory/src/line/agents/coder-prompt.ts',
       // The app's deploy queue's tests, whose App pin branch names package.json among its files.
       'apps/factory/test/github/deploy-queue-app.test.ts',
       // The duplicate watch's tests, whose pull requests of Dependabot's move a range in a manifest.

@@ -4,6 +4,7 @@
  */
 import type { PayloadOf } from '@software-factory/events';
 import { clearedOnWords } from '@software-factory/events';
+import { redactSecrets } from '@software-factory/events/public';
 import { CANARY_ANY_ROUTE } from '@software-factory/triage/events';
 import { release as RELEASE, type Release } from '../../../../policy/release.ts';
 import { AGREEMENT_CHECK } from '../logs/agreement.ts';
@@ -15,7 +16,7 @@ export function whatCleared(
   answer?: string,
   policy: Release['verify'] = RELEASE.verify,
 ): string {
-  if (!verification) return `Martin judged it cleared${answer ? `, saying: ${answer}` : ''}`;
+  if (!verification) return `Martin judged it cleared${answer ? `, saying: ${redactSecrets(answer)}` : ''}`;
   if (verification.dryRun) return 'The dry run’s word: its release never shipped, so no sense looked';
   return clearedBy(verification, undefined, policy);
 }

@@ -3,18 +3,20 @@ import type { Sample } from '../../src/clients/http.ts';
 import { Loki } from '../../src/clients/loki.ts';
 import { Prometheus } from '../../src/clients/prometheus.ts';
 import {
-  closingComment,
-  closingPullComment,
   type FirstSignal,
   judgeObjective,
   type LookOptions,
   look,
   onRoute,
-  reopeningComment,
   type Target,
+} from '../../src/line/verify.ts';
+import {
+  closingComment,
+  closingPullComment,
+  reopeningComment,
   whatCleared,
   whatClearedOnLook,
-} from '../../src/line/verify.ts';
+} from '../../src/line/verify-words.ts';
 import { FakeProbes } from './fakes.ts';
 
 const VERSION = 'b'.repeat(40);

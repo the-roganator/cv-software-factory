@@ -22,7 +22,7 @@ import {
 import { ACTIONS_APP, countsOfCheck, scanOfCheck } from '../gates/counts.ts';
 import { APP_LOGIN } from '../github/actions.ts';
 import { type CheckRun, finished, outcomeOf, type PullRequestState } from '../github/reads.ts';
-import { whatClearedOnLook } from './verify.ts';
+import { whatClearedOnLook } from './verify-words.ts';
 
 /** The App, as GitHub names the app behind a check run: the factory's own runs (the reviewer's) are not gates. */
 export const APP_SLUG = 'mrogan-software-factory';

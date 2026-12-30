@@ -140,19 +140,14 @@ import { type Pending, Queue, type QueueItem, type Takes, takesOf } from './queu
 import { type Carried, carried, Releases, type ReleaseWatchOptions } from './release.ts';
 import { acceptedThreads, resolveThreads } from './review.ts';
 import { recordSessions } from './sessions.ts';
+import { type FirstSignal, type FlagChecksPort, type Look, look, type Target, type VerifyClients } from './verify.ts';
 import {
   closingComment,
   closingPullComment,
-  type FirstSignal,
-  type FlagChecksPort,
-  type Look,
-  look,
   reopeningComment,
-  type Target,
-  type VerifyClients,
   whatCleared,
   whatClearedOnLook,
-} from './verify.ts';
+} from './verify-words.ts';
 
 /** The runners, as the line uses them (`runners/steps.ts`). */
 export interface Steps {

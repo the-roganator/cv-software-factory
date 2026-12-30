@@ -123,7 +123,7 @@ describe('an event’s validity', () => {
 });
 
 /** A cap on a work item. `soak-check` gives the report the highest in force since the soak began. */
-const CAPPED: SpendLimit = { kind: 'capped', profile: 'local', workItemUsd: 5 };
+const CAPPED: SpendLimit = { kind: 'capped', workItemUsd: 5 };
 const NONE: SpendLimit = { kind: 'none' };
 
 describe('the morning’s report', () => {
@@ -220,7 +220,7 @@ describe('the morning’s report', () => {
     expect(report.ok).toBe(true);
     expect(report.spend).toMatchObject({ ok: true, usd: 7.5, calls: 60, over: [] });
     expect(soakText(report)).toContain(
-      "ok  spend: $7.5000 over 60 calls (anthropic 60, $7.5000); each work item within the local profile's $5.00 cap on a work item",
+      'ok  spend: $7.5000 over 60 calls (anthropic 60, $7.5000); each work item within $5.00, the highest cap on a work item in force since then',
     );
   });
 
@@ -238,7 +238,7 @@ describe('the morning’s report', () => {
     expect(report.ok).toBe(false);
     expect(report.spend.over).toEqual([{ workItem: '1', usd: 5.25 }]);
     expect(soakText(report)).toContain(
-      "NO  spend: $8.5000 over 60 calls (anthropic 60, $8.5000); over the local profile's $5.00 cap on a work item: #1 $5.2500",
+      'NO  spend: $8.5000 over 60 calls (anthropic 60, $8.5000); over $5.00, the highest cap on a work item in force since then: #1 $5.2500',
     );
   });
 

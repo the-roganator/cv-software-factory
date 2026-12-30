@@ -1,8 +1,8 @@
 /**
  * The gates and the merge, as events (docs/COMPONENTS/ORCHESTRATOR.md#build-gates-and-review). GitHub never calls the
- * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs` (`worker.ts`),
- * and appends what changed: the checks starting on a commit, each one finishing, their round ending, the merge, or a
- * close without one.
+ * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs`
+ * (`pull-requests.ts`), and appends what changed: the checks starting on a commit, each one finishing, their round
+ * ending, the merge, or a close without one.
  *
  * `gateEvents` is the decision, a pure function of what GitHub says and what the work item has already recorded, so
  * reading the same state again appends nothing. The factory's own check runs (`APP_SLUG`) and the review gate's
@@ -22,7 +22,7 @@ import {
 import { ACTIONS_APP, countsOfCheck, scanOfCheck } from '../gates/counts.ts';
 import { APP_LOGIN } from '../github/actions.ts';
 import { type CheckRun, finished, outcomeOf, type PullRequestState } from '../github/reads.ts';
-import { whatClearedOnLook } from './verify.ts';
+import { whatClearedOnLook } from './verify-words.ts';
 
 /** The App, as GitHub names the app behind a check run: the factory's own runs (the reviewer's) are not gates. */
 export const APP_SLUG = 'mrogan-software-factory';

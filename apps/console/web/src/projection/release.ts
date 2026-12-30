@@ -229,8 +229,14 @@ export function sawOf(failed: Failed, reason: string): string {
   const both = versionsAt(failed);
   if (name === 'latency') {
     // In µs first, so a float such as 1.0005 s is not read as 1000.4999… ms. Never as none, since any excess fails.
-    const over = `${Math.max(1, Math.round(Math.round((value - (limit ?? 0)) * 1e6) / 1000))} ms over its limit`;
-    return both ? `p99 ${Math.round(both.canary)} ms against ${Math.round(both.baseline)} ms: ${over}` : `p99 ${over}`;
+    const ms = (seconds: number) => Math.round(seconds * 1e6) / 1000;
+    const over = limit !== null && `${Math.max(1, Math.round(ms(value - limit)))} ms over its limit`;
+    if (both) {
+      const figures = `p99 ${Math.round(both.canary)} ms against ${Math.round(both.baseline)} ms`;
+      return over ? `${figures}: ${over}` : figures;
+    }
+    // The value is the excess over the baseline's less any margin the query allows, so the excess is at least that.
+    return over ? `p99 ${over}` : `p99 at least ${Math.floor(ms(value))} ms above the baseline’s`;
   }
   if (name === 'errors') {
     if (!both) return `5xx share ${points(value)} above the baseline’s${against(`at most ${points(limit ?? 0)}`)}`;

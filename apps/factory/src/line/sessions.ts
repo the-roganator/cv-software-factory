@@ -15,7 +15,7 @@ import type { Sql } from 'postgres';
 import type { PullRequestState } from '../github/reads.ts';
 import type { SessionPull } from '../github/sessions.ts';
 import type { Draft } from './gates.ts';
-import type { GitHubPort } from './worker.ts';
+import type { GitHubPort } from './ports.ts';
 
 export type SessionChange = PayloadOf<'session.changed'>;
 

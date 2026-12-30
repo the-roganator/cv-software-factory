@@ -6,8 +6,8 @@
 import { AUTONOMY, type PayloadOf } from '@software-factory/events';
 import { describe, expect, it, vi } from 'vitest';
 import { RULES } from '../../../../policy/review-verdict.ts';
-import { QUEUE_TRIES, spentComment } from '../../src/github/deploy-queue.ts';
 import type { ReviewVerdict } from '../../src/github/merging.ts';
+import { QUEUE_TRIES, spentComment } from '../../src/github/queue-comments.ts';
 import { GitHubWorkerError } from '../../src/github/worker-client.ts';
 import { deployWait } from '../../src/line/deploy.ts';
 import { waitingHold } from '../../src/line/holds.ts';

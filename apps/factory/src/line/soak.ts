@@ -11,7 +11,8 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 import { isRedTeam, NAMESPACE, NOT_RED_TEAM } from '../runners/jobs.ts';
 import type { Kube } from '../runners/kube.ts';
-import { decide, fold, type LineEvent, type QueueStage } from './machine.ts';
+import { decide, type QueueStage } from './machine.ts';
+import { fold, type LineEvent } from './state.ts';
 
 /** A work item's row in the line's table. */
 export interface LineRow {
@@ -65,7 +66,7 @@ export interface SoakFacts {
  * What a soak may spend: up to a cap on each work item, the highest in force since the soak began, as a night on Claude
  * does by design, or nothing at all, as a night on the local model must.
  */
-export type SpendLimit = { kind: 'capped'; profile: string; workItemUsd: number } | { kind: 'none' };
+export type SpendLimit = { kind: 'capped'; workItemUsd: number } | { kind: 'none' };
 
 const STAGES = ['plan', 'build', 'waiting', 'gates', 'review', 'release', 'verify', 'held'] as const;
 type TimedStage = (typeof STAGES)[number];
@@ -275,7 +276,7 @@ export function soakText(report: SoakReport): string {
 
 function spendLimitText({ limit, over }: SoakReport['spend']): string {
   if (limit.kind === 'none') return 'none allowed';
-  const cap = `the ${limit.profile} profile's $${limit.workItemUsd.toFixed(2)} cap on a work item`;
+  const cap = `$${limit.workItemUsd.toFixed(2)}, the highest cap on a work item in force since then`;
   if (!over.length) return `each work item within ${cap}`;
   return `over ${cap}: ${over.map((o) => `#${o.workItem} $${o.usd.toFixed(4)}`).join(', ')}`;
 }

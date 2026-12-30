@@ -1,7 +1,7 @@
 /**
  * The pin watch reads PIN_WATCH_ONLY by a move's exact name (`named.has(move.name)`, pins.ts), and commits only the
  * moves it takes. The pin queue reads no name: it adds only a head the watch wrote since the worker started
- * (`headWait`, deploy-queue.ts), so a pull request left open from an earlier setting, which this worker's watch does
+ * (`headWait`, queue-waits.ts), so a pull request left open from an earlier setting, which this worker's watch does
  * not write, is not queued.
  *
  * The watch and the queue are the real ones, over one fake repository, sharing the commits the watch wrote as the
@@ -17,9 +17,10 @@ import { describe, expect, it } from 'vitest';
 import { APP_LOGIN, LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { dependencyPulls } from '../../src/github/dependabot.ts';
-import { type DeployQueueDependencies, pinQueueWatch } from '../../src/github/deploy-queue.ts';
 import { APP_USER, IssueGuard, openedBy } from '../../src/github/issues.ts';
+import { pinQueueWatch } from '../../src/github/pin-queue.ts';
 import { PASS_MS, type PinScope, pinWatch, readPinScope } from '../../src/github/pins.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import type { Moves } from '../../src/github/scanning.ts';
 import { client, quiet, type Route, type Sent } from './fake.ts';

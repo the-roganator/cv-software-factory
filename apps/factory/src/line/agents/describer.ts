@@ -11,8 +11,8 @@
 import type { PayloadOf, Stage } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
 import { z } from 'zod';
-import type { WorkItemState } from '../machine.ts';
 import { cites } from '../review.ts';
+import type { WorkItemState } from '../state.ts';
 import {
   answerOf,
   askedOf,
@@ -26,7 +26,8 @@ import {
   titleFor,
   words,
 } from './agent.ts';
-import { contradictedList, flagLine, refersTo, side } from './coder.ts';
+import { refersTo } from './coder.ts';
+import { contradictedList, flagLine, side } from './coder-prompt.ts';
 import { type Asked, askedLines, askedName, askedTitle, type Signal, seen } from './evidence.ts';
 import { unrenderedFolds } from './folds.ts';
 

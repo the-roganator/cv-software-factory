@@ -296,13 +296,15 @@ export function adminEvent<K extends AdminEvent>(
 /**
  * Whether a session is live (not ended, not expired, its passkey not revoked) and its passkey was given again within
  * `STEP_UP.minutes`, by the store's clock, as the action is taken: asked again after the lock an action takes, as the
- * passkey given may have gone stale while it waited.
+ * passkey given may have gone stale while it waited. Not by `now()`, which stands still from the start of the
+ * transaction, before that wait.
  */
 export async function steppedUpNow(tx: Sql | TransactionSql, session: Session): Promise<boolean> {
   const [fresh] = await tx`
     select 1 from sessions s join passkeys p on p.id = s.passkey
-    where s.id_sha256 = ${session.hash} and s.ended_at is null and s.expires_at > now()
-      and p.revoked_at is null and s.stepped_up_at > now() - make_interval(mins => ${STEP_UP.minutes})`;
+    where s.id_sha256 = ${session.hash} and s.ended_at is null and s.expires_at > clock_timestamp()
+      and p.revoked_at is null
+      and s.stepped_up_at > clock_timestamp() - make_interval(mins => ${STEP_UP.minutes})`;
   return fresh !== undefined;
 }
 

@@ -2,16 +2,12 @@ import { GATE_ANNOTATION_CHARS } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
 import { protectedWords } from '../../src/github/paths.ts';
 import { LiveReads } from '../../src/github/reads.ts';
-import {
-  type CoderInput,
-  coder,
-  coderInputAfterRefusal,
-  droppedCriteria,
-  NARROWED_REFUSAL,
-} from '../../src/line/agents/coder.ts';
+import { coder, coderInputAfterRefusal, droppedCriteria } from '../../src/line/agents/coder.ts';
+import type { CoderInput } from '../../src/line/agents/coder-prompt.ts';
+import { NARROWED_REFUSAL } from '../../src/line/agents/coder-result.ts';
 import { FIXTURES } from '../../src/line/bench/fixtures.ts';
 import { gateEvents, gateRecord } from '../../src/line/gates.ts';
-import { fold, type LineEvent, type WorkItemState } from '../../src/line/machine.ts';
+import { fold, type LineEvent, type WorkItemState } from '../../src/line/state.ts';
 import { client, REPO, SHA } from '../github/fake.ts';
 
 const input: CoderInput =

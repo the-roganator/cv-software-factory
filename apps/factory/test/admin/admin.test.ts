@@ -19,7 +19,7 @@ import {
   upcast,
   VERSIONS,
 } from '@software-factory/events';
-import { DiskArtifacts, EventWriter, nextWorkItem, readPublic, storeClock } from '@software-factory/store';
+import { DiskArtifacts, EventWriter, lockAppends, nextWorkItem, readPublic, storeClock } from '@software-factory/store';
 import { pino } from 'pino';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
@@ -51,7 +51,7 @@ import { sha256, tokenOf } from '../../src/admin/secrets.ts';
 import { type AdminService, startAdmin } from '../../src/admin/service.ts';
 import type { Session } from '../../src/admin/store.ts';
 import { appendMartins } from '../../src/admin/store.ts';
-import { fold, type LineEvent } from '../../src/line/machine.ts';
+import { fold, type LineEvent } from '../../src/line/state.ts';
 import { KubeError, type KubeWriter } from '../../src/runners/kube.ts';
 import { settingsNow } from '../../src/settings.ts';
 import { CANARY, commitOf, digestOf, type RolloutState, releaseOf, rollout, STABLE } from '../release/fixtures.ts';
@@ -1761,6 +1761,52 @@ describe('the settings', () => {
       provider: 'anthropic',
       model: 'claude-opus-5-5',
       effort: 'low',
+    });
+  });
+
+  describe('a raise that waits for another append', () => {
+    /** When the save's transaction began, while it waits for the lock. */
+    const waiting = () => db.owner`
+      select xact_start from pg_stat_activity
+      where datname = current_database() and usename = 'factory_admin' and wait_event = 'advisory'`;
+    /** Raises the day's cap while another append holds the lock, which it lets go once `meanwhile` is done. */
+    async function raiseAround(browser: Browser, meanwhile: (session: string) => PromiseLike<unknown>) {
+      let raise: ReturnType<Browser['post']> | undefined;
+      await db.owner.begin(async (tx) => {
+        await lockAppends(tx);
+        raise = browser.post('/admin/settings', { caps: { dayUsd: 25 } });
+        await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+        await meanwhile(sessionOf(browser));
+      });
+      return raise;
+    }
+
+    it('is saved while the passkey given is still fresh', async () => {
+      const { browser, passkey } = await atDefaults();
+      expect((await stepUp(browser, passkey)).status).toBe(200);
+      expect(await raiseAround(browser, async () => {})).toMatchObject({ status: 200 });
+    });
+
+    it.each([
+      [
+        'its five minutes ran out',
+        // Fresh by a millisecond as the save's transaction began, and so stale by the time it has the lock.
+        (session: string) => db.owner`
+          update sessions set stepped_up_at =
+            (${waiting()}) - make_interval(mins => ${STEP_UP.minutes}) + interval '1 millisecond'
+          where id_sha256 = ${session}`,
+      ],
+      [
+        'the session ended',
+        (session: string) => db.owner`
+          update sessions set ended_at = now(), ended_by = 'sign-out' where id_sha256 = ${session}`,
+      ],
+    ])('asks for the passkey again when %s meanwhile', async (_, meanwhile) => {
+      const { browser, passkey } = await atDefaults();
+      expect((await stepUp(browser, passkey)).status).toBe(200);
+      const before = await settingsEvents();
+      expect(await raiseAround(browser, meanwhile)).toMatchObject({ status: 403, body: { refused: 'step-up' } });
+      expect(await settingsEvents()).toBe(before);
     });
   });
 

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { type Database, freshDatabase } from '../../../../packages/store/test/database.ts';
 import { controlsInForce } from '../../../../policy/line.ts';
 import { CLOSE_REASON_CHARS } from '../../src/admin/close.ts';
-import { closeAsked, newWorkAsked, run, takeAsked } from '../../src/commands/line.ts';
+import { closeAsked, newWorkAsked, run, takeAsked, USAGE } from '../../src/commands/line.ts';
 
 describe('what take asks for', () => {
   it('is every ticket, the next few, or a work item added to Just one or taken back, and nothing else', () => {
@@ -42,6 +42,21 @@ describe('what new-work asks for', () => {
     for (const args of [[], ['true'], ['ON'], ['on', 'off']]) {
       expect(newWorkAsked(args), JSON.stringify(args)).toBeUndefined();
     }
+  });
+});
+
+describe('the usage', () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it.each(['take', 'new-work', 'close'])('lists %s as that command’s own usage does', async (command) => {
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await run([command])).toBe(2);
+    // The command, without the note some have after three spaces.
+    const own = String(said.mock.lastCall?.[0])
+      .split('\n')[1]
+      ?.split(/(?<=\S) {3}/)[0];
+    expect(own).toMatch(`factory line ${command} `);
+    expect(USAGE.split('\n')).toContain(own);
   });
 });
 

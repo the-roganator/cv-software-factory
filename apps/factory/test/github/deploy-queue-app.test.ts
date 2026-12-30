@@ -8,23 +8,16 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
-import {
-  type DeployQueueDependencies,
-  deployQueueWatch,
-  movesOnlyWait,
-  type QueuePull,
-} from '../../src/github/deploy-queue.ts';
-import {
-  carriesSection,
-  DEPLOYS,
-  type DeployProposal,
-  type DeployTarget,
-  deployTitle,
-} from '../../src/github/deploys.ts';
+import type { DeployProposal } from '../../src/github/deploy-proposals.ts';
+import { deployQueueWatch, movesOnlyWait } from '../../src/github/deploy-queue.ts';
+import { DEPLOYS, type DeployTarget } from '../../src/github/deploy-targets.ts';
+import { carriesSection, deployTitle } from '../../src/github/deploy-words.ts';
 import { APP_USER } from '../../src/github/issues.ts';
 import type { Merging } from '../../src/github/level.ts';
 import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict, reviewRunsPath } from '../../src/github/merging.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
+import type { QueuePull } from '../../src/github/queue-waits.ts';
 import type { CheckRun } from '../../src/github/reads.ts';
 import { client, quiet } from './fake.ts';
 
@@ -329,7 +322,7 @@ describe("the worker's queue of the app's deploy", () => {
   });
 
   it('says, while the line acts on chosen work items and so says nothing of the deploy, that the line has not said what it carries', async () => {
-    // At Just one the line never describes the deploy (line/worker.ts's `#deploy`), so its body has no mark of the
+    // At Just one the line never describes the deploy (`line/deploy-pass.ts`), so its body has no mark of the
     // line's: the deploy waits for Martin, and the worker says why, once a head.
     const lines: { msg: string; waits?: string; why?: string }[] = [];
     const log = pino({ level: 'info' }, { write: (line: string) => void lines.push(JSON.parse(line)) });

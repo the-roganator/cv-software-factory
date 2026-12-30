@@ -434,7 +434,7 @@ const holdsStored = meter.createObservableCounter('line.holds.stored', {
 
 const patchingMoves = meter.createObservableCounter('line.patching_moves', {
   description:
-    'The moves Martin hears of, each once, by kind: a new High or Critical fix, waiting on him, tried and stopped, due within a day, past its deadline, and the app’s vulnerable dependency fixed without him',
+    'The moves Martin hears of, each once, by kind: a new High or Critical fix, waiting on him, tried and stopped, due within a day, and past its deadline',
 });
 
 const scanStale = meter.createObservableGauge('line.patching.scan_stale', {

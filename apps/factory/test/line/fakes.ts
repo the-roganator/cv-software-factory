@@ -8,7 +8,7 @@ import type { Found, Rule } from '../../../../policy/review-verdict.ts';
 import type { Handback } from '../../../runner/src/step.ts';
 import type { Contradicted } from '../../src/gates/contradicts.ts';
 import { described } from '../../src/github/actions.ts';
-import type { DeployBuild, DeployProposal } from '../../src/github/deploys.ts';
+import type { DeployBuild, DeployProposal } from '../../src/github/deploy-proposals.ts';
 import { workItemMarkOf } from '../../src/github/issue-mark.ts';
 import type { Annotation, CheckRun, Comparison, PullRequestState } from '../../src/github/reads.ts';
 import type {
@@ -22,8 +22,8 @@ import type {
 } from '../../src/github/server.ts';
 import type { SessionPull } from '../../src/github/sessions.ts';
 import { GitHubWorkerError } from '../../src/github/worker-client.ts';
+import type { GitHubPort, Steps } from '../../src/line/ports.ts';
 import type { ProbesPort } from '../../src/line/verify.ts';
-import type { GitHubPort, Steps } from '../../src/line/worker.ts';
 import type { VerifyAnswer, VerifyRequest } from '../../src/probes/verify.ts';
 import { jobName } from '../../src/runners/jobs.ts';
 import type { StepOutcome, StepRequest } from '../../src/runners/steps.ts';

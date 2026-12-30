@@ -4,7 +4,8 @@
  * file here is: a change to what they assert is a change to the proof.
  */
 import { describe, expect, it } from 'vitest';
-import { type CoderInput, fenceFor } from '../../src/line/agents/coder.ts';
+import { fenceFor } from '../../src/line/agents/coder.ts';
+import type { CoderInput } from '../../src/line/agents/coder-prompt.ts';
 import { FIXTURES } from '../../src/line/bench/fixtures.ts';
 
 const input: CoderInput =

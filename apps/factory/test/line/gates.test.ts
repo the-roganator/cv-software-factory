@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { countsNote } from '../../src/gates/counts.ts';
 import type { CheckRun, PullRequestState } from '../../src/github/reads.ts';
 import { APP_SLUG, asEvent, type Draft, gateEvents, gateRecord, REVIEW_GATE_CHECK } from '../../src/line/gates.ts';
-import { decide, type Facts, fold, type LineEvent } from '../../src/line/machine.ts';
+import { decide, type Facts } from '../../src/line/machine.ts';
+import { fold, type LineEvent } from '../../src/line/state.ts';
 
 const SHA = 'a'.repeat(40);
 const MERGED = 'c'.repeat(40);

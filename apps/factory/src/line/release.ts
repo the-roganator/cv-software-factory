@@ -18,7 +18,8 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Prometheus } from '../clients/prometheus.ts';
 import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
-import { DEPLOYS, deployCommit, squashed } from '../github/deploys.ts';
+import { DEPLOYS } from '../github/deploy-targets.ts';
+import { deployCommit, squashed } from '../github/deploy-words.ts';
 import type { Commits } from '../github/reads.ts';
 import { GitHubWorkerError } from '../github/worker-client.ts';
 import {
@@ -59,9 +60,9 @@ import {
 import type { Kube } from '../runners/kube.ts';
 import { ATTRIBUTES as A, inSpan } from '../spans.ts';
 import { asEvent, type Draft } from './gates.ts';
-import { fold, type LineEvent } from './machine.ts';
 import { type Counted, countReleaseEnd, type Ending, endingsIn } from './metrics.ts';
-import type { GitHubPort } from './worker.ts';
+import type { GitHubPort } from './ports.ts';
+import { fold, type LineEvent } from './state.ts';
 
 /** Where the line reads the app's releases. */
 export interface ReleaseWatchOptions {

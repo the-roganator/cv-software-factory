@@ -11,16 +11,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type Actions, LiveActions } from '../../src/github/actions.ts';
 import { BranchRefused, pinBranch } from '../../src/github/branches.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import {
-  checksWait,
-  type LabelEvents,
-  labelWait,
-  pinPullWait,
-  type QueuePull,
-  verdictWait,
-} from '../../src/github/deploy-queue.ts';
 import { APP_USER, IssueGuard, MARTIN } from '../../src/github/issues.ts';
 import { guardPinBranch, pinBranchFor } from '../../src/github/pin-guard.ts';
+import { type LabelEvents, labelWait, pinPullWait } from '../../src/github/pin-queue.ts';
+import { checksWait, type QueuePull, verdictWait } from '../../src/github/queue-waits.ts';
 import type { CheckRun, Reads } from '../../src/github/reads.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import { createWorkerServer } from '../../src/github/server.ts';

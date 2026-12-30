@@ -36,8 +36,7 @@ describe('the two repositories', () => {
   /** What each part that decides by name takes the two to be, in a process of its own given `env`. */
   function decided(env: Record<string, string>) {
     const script = `
-      const { DEPLOYS } = await import('./apps/factory/src/github/deploys.ts');
-      const { QUEUES_DEPLOYS_IN } = await import('./apps/factory/src/github/deploy-queue.ts');
+      const { DEPLOYS, QUEUES_DEPLOYS_IN } = await import('./apps/factory/src/github/deploy-targets.ts');
       const { PIN_REPOS } = await import('./apps/factory/src/github/pins.ts');
       const { REPOSITORIES } = await import('./apps/factory/src/github/config.ts');
       const { APP_REPOSITORY } = await import('./apps/factory/src/line/worker.ts');

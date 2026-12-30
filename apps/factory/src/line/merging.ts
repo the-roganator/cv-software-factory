@@ -2,7 +2,7 @@
  * Whether the line adds a change that passed its gates and review to the merge queue itself, or holds it for Martin's
  * merge, and why (docs/COMPONENTS/ORCHESTRATOR.md#the-merge). A pure function of the work item's state and what GitHub
  * says of its pull request now (`MergeFacts`), which the line reads every `gatesEveryMs` while the change waits
- * (`worker.ts`), so a verdict judged again, a conflict or a push is heard by polling, as the gates are.
+ * (`pull-requests.ts`), so a verdict judged again, a conflict or a push is heard by polling, as the gates are.
  *
  * It queues only what no rule in `mergeHold` holds. While the review gate has not judged the head, nothing is held for
  * a verdict about to come; but one the gate leaves `pending` past `PENDING_LIMIT_MS` is held for Martin
@@ -14,9 +14,10 @@ import { canonical } from '@software-factory/events/signed';
 import { enqueues } from '../../../../policy/line.ts';
 import { GIVEN_LIMIT, type Judged } from '../../../../policy/review-verdict.ts';
 import { redTeamBranch } from '../github/branches.ts';
-import { QUEUE_TRIES } from '../github/deploy-queue.ts';
 import { failedChecks } from '../github/merging.ts';
-import type { Decision, WorkItemState } from './machine.ts';
+import { QUEUE_TRIES } from '../github/queue-comments.ts';
+import type { Decision } from './machine.ts';
+import type { WorkItemState } from './state.ts';
 
 /**
  * What the line reads of a pull request ready to merge, and its controls in force, as it decides whether to queue it.

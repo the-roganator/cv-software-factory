@@ -4,7 +4,7 @@ An agent: writes the fix, or builds an improvement behind its flag. Part of the 
 
 - **Reads:** the planner's spec, the ticket's evidence or Martin's request, the repository and its `AGENTS.md`.
 - **Produces:** a failing test, the fix, and a patch with a title and a note.
-- **v1:** `line/agents/coder.ts`, in a [runner](AGENT-RUNNERS.md) at the commit the fix starts from (the pull request's head in a later round), with 50 turns and 30 minutes.
+- **v1:** `line/agents/coder.ts`, with its prompt in `coder-prompt.ts` and its result's schema in `coder-result.ts`, in a [runner](AGENT-RUNNERS.md) at the commit the fix starts from (the pull request's head in a later round), with 50 turns and 30 minutes.
 
 ## Its prompt
 

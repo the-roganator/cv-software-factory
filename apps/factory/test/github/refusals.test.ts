@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Actions } from '../../src/github/actions.ts';
 import { BranchRefused } from '../../src/github/branches.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import { DeployRefused } from '../../src/github/deploys.ts';
+import { DeployRefused } from '../../src/github/deploy-targets.ts';
 import { PatchRefused } from '../../src/github/patches.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import { createWorkerServer } from '../../src/github/server.ts';

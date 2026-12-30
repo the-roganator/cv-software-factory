@@ -10,20 +10,19 @@ import { describe, expect, it } from 'vitest';
 import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
 import { DryRunActions, LiveActions } from '../../src/github/actions.ts';
 import { GitHubError } from '../../src/github/client.ts';
+import { APP_USER, DEPENDABOT_USER, IssueGuard, MARTIN, WORKFLOW_PIN_REPOS } from '../../src/github/issues.ts';
+import type { LevelReader } from '../../src/github/level.ts';
+import { type MergeQueue, REVIEW_APP } from '../../src/github/merging.ts';
+import { QUEUE_TRIES } from '../../src/github/queue-comments.ts';
+import { MAX_TRIES } from '../../src/github/queue-one.ts';
+import type { QueuePull } from '../../src/github/queue-waits.ts';
+import type { CheckRun } from '../../src/github/reads.ts';
 import {
-  MAX_TRIES,
-  QUEUE_TRIES,
-  type QueuePull,
   THEIRS,
-  WORKFLOW_PIN_REPOS,
   type WorkflowPinQueueDependencies,
   workflowPinPullWait,
   workflowPinQueueWatch,
-} from '../../src/github/deploy-queue.ts';
-import { APP_USER, DEPENDABOT_USER, IssueGuard, MARTIN } from '../../src/github/issues.ts';
-import type { LevelReader } from '../../src/github/level.ts';
-import { type MergeQueue, REVIEW_APP } from '../../src/github/merging.ts';
-import type { CheckRun } from '../../src/github/reads.ts';
+} from '../../src/github/workflow-pin-queue.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../../src/repositories.ts';
 import { calls, client, quiet, type Route, type Sent } from './fake.ts';
 

@@ -19,7 +19,7 @@ import { rolloutRefOf } from '../release/rollout-ref.ts';
 
 export const USAGE = `  factory line stop [--reason <why>]
   factory line start [--reason <why>]
-  factory line take (every | next <how many> | one <work item>)
+  factory line take (every | next <how many> | one <work item> | drop <work item>)
   factory line new-work (on | off)
   factory line close <work item> [--reason <why>]
   factory line serve
@@ -500,7 +500,7 @@ async function soakCheck(args: string[]): Promise<number> {
       await soakFacts({ sql, kube: () => kubeFrom(process.env), now, since }),
       values['no-spend']
         ? { kind: 'none' }
-        : { kind: 'capped', profile, workItemUsd: await highestWorkItemCap(sql, profile, since) },
+        : { kind: 'capped', workItemUsd: await highestWorkItemCap(sql, profile, since) },
     );
     console.log(values.json ? JSON.stringify(report, null, 2) : soakText(report));
     return report.ok ? 0 : 1;

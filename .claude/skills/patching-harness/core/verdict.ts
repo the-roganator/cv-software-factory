@@ -54,7 +54,7 @@ export const appLockfile = (m: Move, test: Test) =>
 /**
  * What the GitHub worker's pin queue last said each pull request waits for, by `<number> <head>`, from its log since
  * the run restarted it: `level` (a rule the autonomy level does not queue), `verdict` (a rule no level queues, or no
- * verdict yet), `checks`, `failed` and the rest (deploy-queue.ts's `QueueWait`). It says each once a head.
+ * verdict yet), `checks`, `failed` and the rest (queue-waits.ts's `QueueWait`). It says each once a head.
  */
 export function workerWaits(text: string): Map<string, string> {
   const waits = new Map<string, string>();

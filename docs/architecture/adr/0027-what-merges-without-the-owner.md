@@ -5,7 +5,7 @@
 A change of the factory's own merges with nobody's hand on it only when three questions each have a yes:
 
 1. **Is it exactly a change the factory may make alone, and nothing else?** The review gate answers this.
-2. **Did every required check pass?** The head must pass them, and the merge queue runs them again on its own commit.
+2. **Did every required check pass?** The head must pass them, and the merge queue passes them on its own commit, running again every one the head's run on the same files does not stand for ([ADR 0014](0014-merge-queue-and-review-gate.md)).
 3. **Does the owner's autonomy level allow it?** One table answers this for everyone who queues.
 
 Every other change waits for the owner. The mechanics are in [Approval routing](../../COMPONENTS/APPROVAL-ROUTING.md), [the GitHub worker](../../COMPONENTS/GITHUB-WORKER.md) and [Repositories and rulesets](../../COMPONENTS/REPOSITORIES-AND-RULESETS.md).

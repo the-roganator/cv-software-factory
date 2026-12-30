@@ -9,8 +9,7 @@
 #   manifests  a change, anyone's, to files under deploy/ alone, but for the one manifests_only names
 #   code       anything else, a release in the merge queue among it: every check runs
 #
-# `scripts/check-kind.sh platform` says instead whether platform.yml makes a cluster: `cluster`, `none`, or `matched`
-# for one it made at the pull request's head already (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check).
+# Its other questions are `platform`, `tested` and `scan`, each said below and in docs/COMPONENTS/CI-PIPELINE.md.
 set -uo pipefail
 
 APP='mrogan-software-factory[bot]'
@@ -113,8 +112,10 @@ EXCLUDED_CLASSES=(
   '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '(^|/)package\.json$'
 )
 EXCLUDED=$(IFS='|'; echo "${EXCLUDED_CLASSES[*]}")
+# For check.yml's tests every path is one (`tested`), as a test may read any file.
+every_path=''
 is_input() {
-  [[ $1 =~ $KEPT ]] || ! [[ $1 =~ $EXCLUDED ]]
+  [ -n "$every_path" ] || [[ $1 =~ $KEPT ]] || ! [[ $1 =~ $EXCLUDED ]]
 }
 
 # Whether HEAD changes an input from HEAD^1: both sides of a rename, each path whole however git would quote it. A
@@ -142,6 +143,18 @@ PLATFORM_WORKFLOW=.github/workflows/platform.yml
 # platform.yml's job that makes the cluster, and the check run it posts.
 PLATFORM_CHECK='cluster from the change'
 CLUSTER_STEP='Make the cluster'
+# check.yml, and the check run its tests are read by.
+CHECK_WORKFLOW=.github/workflows/check.yml
+CHECK_CHECK='lint, types, tests'
+
+# What a pass at the head is read from, the cluster's unless `tested` says otherwise: the workflow, its check run, the
+# repository variable that turns the match off, and what a run's jobs must show, a jq filter that is true when they do.
+pass_workflow=$PLATFORM_WORKFLOW
+pass_check=$PLATFORM_CHECK
+pass_switch=PLATFORM_SKIP
+pass_did='make a cluster'
+pass_done='made a cluster'
+pass_shows='any(.jobs[]; .id == $id and any(.steps[]?; .name == $step and .conclusion == "success"))'
 
 # The inputs at a commit, a line each, `<mode> <type> <object><tab><path>`: a pin file's object is its unpinned text's.
 inputs_at() {
@@ -199,20 +212,20 @@ why() {
   reason=$1
 }
 
-# Whether `cluster from the change` made a cluster from the queue's inputs at the head of the pull request the queue's branch names,
+# Whether the check (`pass_check`) ran on the queue's inputs at the head of the pull request the queue's branch names,
 # and passed there, within PASS_HOURS. It reads the head's inputs from git, and the pass from GitHub's check runs at
-# that head alone: the check run `cluster from the change` of the GitHub Actions app, the latest of its check suite, whose suite is a
+# that head alone: that check run, of the GitHub Actions app, the latest of its check suite, whose suite is a
 # run of this workflow, on that pull request into main, from its branch in this repository, made since it was opened,
-# and whose job ran the step that makes the cluster, every such run a success. Anything it cannot tell is a cluster.
+# and whose jobs show what the check needs (`pass_shows`), every such run a success. Anything it cannot tell is no pass.
 # Takes the inputs' hash at the queue's commit, and sets `matched` to what it found.
 matched=''
 passed_at_head() {
   local repo=${GITHUB_REPOSITORY:-} at_queue=${1:-} number pull state base head ref from created b0 at_head shallow=''
   local events siblings sharing checks runs latest read_ok id status conclusion completed run attempt ran fresh
   # Off at any value but none or `on`, so a spelling of off never leaves it on.
-  case "${PLATFORM_SKIP:-}" in
+  case "${!pass_switch:-}" in
     '' | on) ;;
-    *) why "the repository variable PLATFORM_SKIP is ${PLATFORM_SKIP}"; return 1 ;;
+    *) why "the repository variable $pass_switch is ${!pass_switch}"; return 1 ;;
   esac
   [[ ${QUEUE_BRANCH:-} =~ $QUEUE ]] || { why "the queue's branch names no pull request"; return 1; }
   number=${BASH_REMATCH[2]}
@@ -259,12 +272,12 @@ passed_at_head() {
   # As files, never arguments: the lists outgrow what one argument may hold on Linux (128 KiB).
   checks=$(mktemp) || { why 'no room to read the check runs in'; return 1; }
   runs=$(mktemp) || { rm -f "$checks"; why 'no room to read the check runs in'; return 1; }
-  gh api --paginate "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$PLATFORM_CHECK" '$c | @uri')&filter=all&per_page=100" |
+  gh api --paginate "repos/$repo/commits/$head/check-runs?check_name=$(jq -rn --arg c "$pass_check" '$c | @uri')&filter=all&per_page=100" |
     jq '.check_runs[]' > "$checks" || { rm -f "$checks" "$runs"; why "GitHub did not list the check runs at ${head:0:7}"; return 1; }
   gh api --paginate "repos/$repo/actions/runs?head_sha=$head&event=pull_request&per_page=100" |
     jq '.workflow_runs[]' > "$runs" || { rm -f "$checks" "$runs"; why "GitHub did not list the workflow runs at ${head:0:7}"; return 1; }
   latest=$(jq -rn --slurpfile checks "$checks" --slurpfile runs "$runs" --arg head "$head" --arg repo "$repo" \
-    --arg ref "$ref" --arg created "$created" --argjson n "$number" --arg workflow "$PLATFORM_WORKFLOW" --arg check "$PLATFORM_CHECK" '
+    --arg ref "$ref" --arg created "$created" --argjson n "$number" --arg workflow "$pass_workflow" --arg check "$pass_check" '
     [$runs[] | select(.path == $workflow and .event == "pull_request" and .head_sha == $head
       and .repository.full_name == $repo and .head_repository.full_name == $repo and .head_branch == $ref
       and .created_at >= $created and any(.pull_requests[]?; .number == $n and .base.ref == "main"))] as $ours
@@ -277,27 +290,61 @@ passed_at_head() {
   read_ok=$?
   rm -f "$checks" "$runs"
   [ "$read_ok" = 0 ] || { why "the check runs at ${head:0:7} could not be read"; return 1; }
-  [ -n "$latest" ] || { why "no run of $PLATFORM_WORKFLOW for #$number has a $PLATFORM_CHECK job at ${head:0:7}"; return 1; }
+  [ -n "$latest" ] || { why "no run of $pass_workflow for #$number has a $pass_check job at ${head:0:7}"; return 1; }
   while IFS=$'\x1f' read -r id status conclusion completed run attempt; do
     [ "$status" = completed ] && [ "$conclusion" = success ] ||
-      { why "$PLATFORM_CHECK at ${head:0:7}, in run $run, is $status, $conclusion"; return 1; }
+      { why "$pass_check at ${head:0:7}, in run $run, is $status, $conclusion"; return 1; }
     ran=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" |
-      jq -r --argjson id "$id" --arg step "$CLUSTER_STEP" --arg check "$PLATFORM_CHECK" '[.jobs[] | select(.id == $id and .name == $check
-        and .conclusion == "success" and any(.steps[]?; .name == $step and .conclusion == "success"))] | length') ||
+      jq -r --argjson id "$id" --arg step "$CLUSTER_STEP" --arg check "$pass_check" \
+        "any(.jobs[]; .id == \$id and .name == \$check and .conclusion == \"success\") and ($pass_shows)") ||
       { why "GitHub did not list run $run's jobs"; return 1; }
-    [ "$ran" = 1 ] || { why "$PLATFORM_CHECK at ${head:0:7}, in run $run, did not make a cluster"; return 1; }
+    [ "$ran" = true ] || { why "$pass_check at ${head:0:7}, in run $run, did not $pass_did"; return 1; }
   done <<< "$latest"
   # The newest pass, the first row.
   IFS=$'\x1f' read -r id status conclusion completed run attempt <<< "$latest"
   fresh=$(jq -rn --arg t "$completed" --argjson hours "$PASS_HOURS" '($t | fromdateiso8601) > (now - $hours * 3600)') ||
-    { why "GitHub named no time $PLATFORM_CHECK ended at ${head:0:7}"; return 1; }
-  [ "$fresh" = true ] || { why "$PLATFORM_CHECK passed at ${head:0:7} at $completed, more than $PASS_HOURS hours ago"; return 1; }
-  matched="#$number's head ${head:0:7}, where run $run made a cluster and passed at $completed (inputs $at_queue)"
+    { why "GitHub named no time $pass_check ended at ${head:0:7}"; return 1; }
+  [ "$fresh" = true ] || { why "$pass_check passed at ${head:0:7} at $completed, more than $PASS_HOURS hours ago"; return 1; }
+  matched="#$number's head ${head:0:7}, where run $run $pass_done and passed at $completed (inputs $at_queue)"
+}
+
+# Whether HEAD changes, from HEAD^1, what the scan's proving run runs (vulnerabilities.yml). Of the paths that start the
+# workflow, two kinds can change and leave it the same: the workflow, in its comments alone, and the toolchain's pins,
+# in tools the proof does not install. Each is read as data, both sides, and compared. Anything else, or that cannot
+# be read, is a change.
+SCAN_WORKFLOW=.github/workflows/vulnerabilities.yml
+SCAN_TOOLS='["node", "pnpm", "kustomize", "helm", "yq", "cosign", "crane"]'
+as_scan_reads() {
+  local text
+  text=$(git show "$1:$2") || return 1
+  case "$2" in
+    "$SCAN_WORKFLOW") yq -o=json '.' <<< "$text" ;;
+    mise.toml | mise.lock) yq -p=toml -o=json ".tools |= pick($SCAN_TOOLS)" <<< "$text" ;;
+    *) return 1 ;;
+  esac
+}
+changes_scan() {
+  local files watched path pattern before after seen=''
+  # Git quotes a path with a quote, a backslash or a control character in it, which no pattern would match.
+  files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ] || return 0
+  ! grep -q '^"' <<< "$files" || { why 'a path git quotes'; return 0; }
+  watched=$(git show "HEAD:$SCAN_WORKFLOW" | yq '.on.pull_request.paths[]') && [ -n "$watched" ] || return 0
+  while IFS= read -r path; do
+    while IFS= read -r pattern; do
+      # A `/**` at a pattern's end is every file below it, as Actions reads it: here `*` matches a `/` too.
+      # shellcheck disable=SC2053
+      [[ $path == $pattern ]] || continue
+      seen=1
+      before=$(as_scan_reads HEAD^1 "$path") && after=$(as_scan_reads HEAD "$path") &&
+        [ -n "$before" ] && [ "$before" = "$after" ] || { why "$path"; return 0; }
+    done <<< "$watched"
+  done <<< "$files"
+  [ -z "$seen" ]
 }
 
 mode=${1:-kind}
 case "$mode" in
-  kind | platform) ;;
+  kind | platform | tested | scan) ;;
   # The rule alone, for its tests: of the paths on stdin, a line each, it prints those that are inputs.
   inputs)
     while IFS= read -r path; do
@@ -305,8 +352,19 @@ case "$mode" in
     done
     exit 0
     ;;
-  *) echo "usage: $0 [platform | inputs]" >&2; exit 2 ;;
+  *) echo "usage: $0 [platform | tested | scan | inputs]" >&2; exit 2 ;;
 esac
+
+if [ "$mode" = scan ]; then
+  if changes_scan; then
+    echo "The scan's proving run runs: ${reason:-the change could not be read}" >&2
+    echo proof
+  else
+    echo "No proving run: the change leaves everything it runs the same (comments, or tools it does not install)." >&2
+    echo none
+  fi
+  exit 0
+fi
 
 kind=code
 case "${GITHUB_EVENT_NAME:-}" in
@@ -337,6 +395,25 @@ case "${GITHUB_EVENT_NAME:-}" in
 esac
 if [ "$mode" = kind ]; then
   echo "$kind"
+  exit 0
+fi
+if [ "$mode" = tested ]; then
+  every_path=1
+  pass_workflow=$CHECK_WORKFLOW pass_check=$CHECK_CHECK pass_switch=CHECK_SKIP pass_did='run every check' pass_done='ran every check'
+  # Of `code` alone, the one kind that runs them all in the queue. A pull request that ran light skipped some: a skipped
+  # job is no pass here, so what the queue would run must have run there.
+  pass_shows='any(.jobs[]; (.name | startswith("tests (")) and .conclusion == "success")
+    and any(.jobs[]; .name == "image builds" and .conclusion == "success")
+    and any(.jobs[]; .name == "browser tests" and .conclusion == "success")'
+  if [ "${GITHUB_EVENT_NAME:-}" != merge_group ] || [ "$kind" != code ]; then
+    echo untested
+  elif hashed=$(inputs_hash HEAD) && passed_at_head "$hashed"; then
+    echo "The browser tests and image builds do not run again: the files are those at $matched. To run them every time, set the repository variable CHECK_SKIP to off." >&2
+    echo tested
+  else
+    echo "The browser tests and image builds run in the queue: ${reason:-it could not tell why}." >&2
+    echo untested
+  fi
   exit 0
 fi
 # A deploy makes no cluster: its images were built from commits already merged, so its merge decides nothing (ADR 0027).

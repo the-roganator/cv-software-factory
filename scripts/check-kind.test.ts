@@ -1332,6 +1332,191 @@ describe('the queue’s cluster, made once already', () => {
   });
 });
 
+describe('the queue’s browser tests and image builds, run once already (scripts/check-kind.sh tested)', () => {
+  const REPO = 'the-roganator/cv-software-factory';
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z');
+  type Files = Record<string, string>;
+
+  /** The queue's commit of pull request 7, made on main once it `moved`, against what GitHub says ran at its head. */
+  function tested({
+    change = { 'apps/console/src/main.ts': 'export const x = 1;\n' } as Files,
+    moved: main = {} as Files,
+    jobs = {} as Record<string, string>,
+    skip = '',
+    event = 'merge_group',
+    author = 'someone',
+    path = '.github/workflows/check.yml',
+  } = {}) {
+    const repo = repository(change);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: GIT_ENV, encoding: 'utf-8' }).trim();
+    const head = git('rev-parse', 'HEAD');
+    git('checkout', '--quiet', '--detach', 'HEAD^1');
+    for (const files of [main, change]) {
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(repo, file), text);
+      git('commit', '--quiet', '--all', '--no-gpg-sign', '--allow-empty', '--message', 'main, then the queue');
+    }
+    git('update-ref', 'refs/pull/7/head', head);
+    git('remote', 'add', 'origin', repo);
+    const ran = {
+      'lint, types, tests': 'success',
+      'tests (1/3)': 'success',
+      'browser tests': 'success',
+      'image builds': 'success',
+      ...jobs,
+    };
+    const full = { full_name: REPO };
+    const check = { id: 1, name: 'lint, types, tests', head_sha: head, status: 'completed', completed_at: ago(1) };
+    const answers = {
+      'pulls/7': {
+        state: 'open',
+        user: { login: author },
+        created_at: ago(3),
+        base: { ref: 'main' },
+        head: { sha: head, ref: 'feature', repo: full },
+      },
+      'issues/7/events?per_page=100': [],
+      'pulls?state=all&per_page=100&head=the-roganator%3Afeature': [{ number: 7, state: 'open' }],
+      [`commits/${head}/pulls?per_page=100`]: [{ number: 7, head: { sha: head } }],
+      [`commits/${head}/check-runs?check_name=lint%2C%20types%2C%20tests&filter=all&per_page=100`]: {
+        check_runs: [
+          { ...check, conclusion: ran['lint, types, tests'], app: { slug: 'github-actions' }, check_suite: { id: 11 } },
+        ],
+      },
+      [`actions/runs?head_sha=${head}&event=pull_request&per_page=100`]: {
+        workflow_runs: [
+          {
+            id: 501,
+            check_suite_id: 11,
+            path,
+            event: 'pull_request',
+            head_sha: head,
+            head_branch: 'feature',
+            created_at: ago(2),
+            run_attempt: 1,
+            repository: full,
+            head_repository: full,
+            pull_requests: [{ number: 7, base: { ref: 'main' } }],
+          },
+        ],
+      },
+      'actions/runs/501/attempts/1/jobs?per_page=100': {
+        jobs: Object.entries(ran).map(([name, conclusion], i) => ({ id: i + 1, name, conclusion })),
+      },
+    };
+    const bin = mkdtempSync(join(tmpdir(), 'check-kind-tested-'));
+    repos.push(bin);
+    writeFileSync(join(bin, 'answers.json'), JSON.stringify(answers));
+    writeFileSync(
+      join(bin, 'gh'),
+      [
+        '#!/usr/bin/env bash',
+        'shift; q=.; path=',
+        'while [ $# -gt 0 ]; do case $1 in --paginate) shift ;; --jq) q=$2; shift 2 ;; *) path=$1; shift ;; esac; done',
+        `jq -r --arg p "\${path#repos/${REPO}/}" "if has(\\$p) then .[\\$p] else error(\\"none\\") end | $q" '${join(bin, 'answers.json')}'`,
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'gh'), 0o755);
+    const result = spawnSync(SCRIPT, ['tested'], {
+      cwd: repo,
+      encoding: 'utf-8',
+      env: {
+        ...GIT_ENV,
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_REPOSITORY: REPO,
+        QUEUE_BRANCH: `refs/heads/gh-readonly-queue/main/pr-7-${'a'.repeat(40)}`,
+        CHECK_SKIP: skip,
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return { said: result.stdout.trim(), log: result.stderr };
+  }
+
+  it('takes the head’s run when the files are the same, and says which run', () => {
+    const { said, log } = tested();
+    expect(said, log).toBe('tested');
+    expect(log).toContain('where run 501 ran every check and passed');
+    expect(log).toContain('set the repository variable CHECK_SKIP to off');
+  });
+
+  it('takes it when main moved only the App’s pins of our own images', () => {
+    expect(tested({ moved: { [CONSOLE]: moved(CONSOLE) } }).said).toBe('tested');
+  });
+
+  it.each(['README.md', 'CHANGELOG.md', 'deploy/base/console/deployment.yaml'])(
+    'tests again when main moved any other file (%s), one no cluster is made from too',
+    (file) => {
+      const { said, log } = tested({ moved: { 'CHANGELOG.md': 'moved\n', [file]: 'moved\n' } });
+      expect(said).toBe('untested');
+      expect(log).toMatch(/are not those at #7's head/);
+    },
+  );
+
+  it.each([
+    ['lint, types, tests', 'failure'],
+    ['tests (1/3)', 'skipped'],
+    ['browser tests', 'skipped'],
+    ['image builds', 'skipped'],
+  ])('tests again when the head’s %s was %s', (job, conclusion) => {
+    expect(tested({ jobs: { [job]: conclusion } }).said).toBe('untested');
+  });
+
+  it('is never said of a pull request’s own run, a light kind, another workflow’s pass, or when turned off', () => {
+    expect(tested({ event: 'pull_request' }).said).toBe('untested');
+    expect(tested({ change: { [CONSOLE]: moved(CONSOLE) }, author: APP }).said).toBe('untested');
+    expect(tested({ change: { 'deploy/base/console/deployment.yaml': 'kind: X\n' } }).said).toBe('untested');
+    expect(tested({ path: '.github/workflows/platform.yml' }).said).toBe('untested');
+    expect(tested({ skip: 'off' }).log).toContain('CHECK_SKIP is off');
+  });
+
+  it('reads the jobs by the names check.yml gives them', () => {
+    const { jobs } = parse(readFileSync('.github/workflows/check.yml', 'utf-8')) as {
+      jobs: Record<string, { name: string; strategy?: { matrix: { shard?: string[] } } }>;
+    };
+    const names = ['check', 'tests', 'browser', 'image'].map((id) => jobs[id]?.name);
+    expect(names).toEqual(['lint, types, tests', 'tests', 'browser tests', 'image builds']);
+    // A matrix's jobs are named `tests (1/3)`; skipped whole, it is one job named `tests`.
+    expect(jobs.tests?.strategy?.matrix.shard?.length).toBeGreaterThan(1);
+  });
+});
+
+describe('the scan’s proving run (scripts/check-kind.sh scan)', () => {
+  const SCAN = '.github/workflows/vulnerabilities.yml';
+  const before = Object.fromEntries([SCAN, 'mise.toml', 'mise.lock'].map((f) => [f, readFileSync(f, 'utf-8')]));
+  const text = (file: string) => before[file] ?? '';
+  const scan = (change: Record<string, string | null>, base: Record<string, string> = {}) =>
+    kind(repository(change, {}, { ...before, ...base }), { event: 'pull_request' }, ['scan']).kind;
+  /** The lock with a tool's version changed. */
+  const moves = (tool: string) =>
+    text('mise.lock').replace(new RegExp(`(\\[\\[tools\\.${tool}\\]\\]\\nversion = ")[^"]+`), '$10.0.0-moved');
+
+  it('is not needed for the workflow’s comments, or a tool the proof does not install', () => {
+    expect(scan({ [SCAN]: `# Another word.\n${text(SCAN)}` })).toBe('none');
+    expect(moves('kubectl')).not.toBe(text('mise.lock'));
+    expect(scan({ 'mise.lock': moves('kubectl'), 'mise.toml': `${text('mise.toml')}# x\n` })).toBe('none');
+  });
+
+  it.each(['node', 'pnpm', 'crane', 'yq'])('is needed for a move of %s, which it installs', (tool) => {
+    expect(moves(tool)).not.toBe(text('mise.lock'));
+    expect(scan({ 'mise.lock': moves(tool) })).toBe('proof');
+  });
+
+  it.each<[string, Record<string, string | null>]>([
+    ['a step of the workflow', { [SCAN]: text(SCAN).replace('--prove', '--prove --more') }],
+    ['a comment inside a step’s script', { [SCAN]: text(SCAN).replace('run: |\n', 'run: |\n          # word\n') }],
+    ['the workflow, no longer YAML', { [SCAN]: 'jobs: [\n' }],
+    ['the lock deleted', { 'mise.lock': null }],
+    ['a setting of mise’s', { 'mise.toml': text('mise.toml').replace('lockfile = true', 'lockfile = false') }],
+    ['a script of the scan’s', { 'apps/factory/src/vulnerabilities/kinds/image.ts': 'export {};\n' }],
+    ['a scanner’s pin', { 'deploy/images/trivy/Dockerfile': 'FROM x\n' }],
+    ['nothing at all', {}],
+    ['a script whose name is not ASCII', { 'apps/factory/src/vulnerabilities/kinds/é.ts': 'export {};\n' }],
+    ['a script whose name git quotes', { 'apps/factory/src/vulnerabilities/kinds/"q".ts': 'export {};\n' }],
+  ])('is needed for %s', (_, change) => {
+    expect(scan(change)).toBe('proof');
+  });
+});
+
 describe('the platform check’s paths, however git would quote them', () => {
   it('runs a cluster for a change under deploy/ whose path git quotes', () => {
     const repo = repository({ 'deploy/base/"quoted".yaml': 'x\n' });

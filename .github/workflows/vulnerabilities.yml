@@ -40,6 +40,11 @@ on:
 
 permissions: {}
 
+# A pull request's newer push cancels its older proof. Any other run is in a group of its own.
+concurrency:
+  group: vulnerabilities-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Proves Trivy reads every package `pnpm list` gives of each lockfile, before the scan trusts what it reads.
   coverage:
@@ -51,6 +56,8 @@ jobs:
     outputs:
       # The commit read, which the proving run reads too, so both see the same base whatever merges between them.
       base: ${{ steps.read.outputs.base }}
+      # `none` when a pull request changes nothing the proving run runs; anything else runs it.
+      proof: ${{ steps.proof.outputs.proof }}
     steps:
       # Writes nothing: runs where the scan does, and on a pull request for the proving run.
       - name: Refuse a privileged context
@@ -104,7 +111,23 @@ jobs:
           github_token: ""
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
-          install_args: node
+          install_args: node yq
+      # Whether the pull request changes what the proof runs, or only a comment or a tool it does not use: the merge
+      # commit and its base, as git holds them. In this repository alone, whose files the scan is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' && github.repository == job.workflow_repository }}
+        with:
+          path: change
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Whether the proof is needed
+        id: proof
+        if: ${{ github.event_name == 'pull_request' && github.repository == job.workflow_repository }}
+        working-directory: change
+        run: |
+          proof=$(scripts/check-kind.sh scan)
+          echo "$proof"
+          echo "proof=$proof" >> "$GITHUB_OUTPUT"
       # The pnpm the scanned repository's mise pins, read as data, installed by this repository's mise.
       - name: Compare pnpm's list with Trivy's SBOM
         env:
@@ -444,7 +467,7 @@ jobs:
   prove:
     name: scan proof
     needs: coverage
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' && needs.coverage.outputs.proof != 'none' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:

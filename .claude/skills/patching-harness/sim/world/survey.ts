@@ -45,7 +45,7 @@ export const HOSTS: readonly HostEntry[] = [
     named: 'source',
     paths: 'everything but the releases of the repositories the world holds',
     reachedBy: [
-      'apps/factory/src/vulnerabilities/alerts.ts realApi: code scanning alerts, GET by page (each `Link: rel="next"` followed as given) and PATCH',
+      'apps/factory/src/vulnerabilities/alerts.ts realApi: code scanning alerts, GET by page (as many as `Link: rel="last"` names, eight at once) and PATCH',
       'apps/factory/src/vulnerabilities/deadlines.ts realSources.alerts: realApi, open, dismissed and fixed alerts',
       "apps/factory/src/vulnerabilities/state.ts realStateApi: the scan's runs and their artifacts, and an artifact's `zip` (GitHub redirects that one to its storage)",
       'scripts/review-gate.ts api (apiUrl): the pull request, its files and reviews, compare, checks, runs and artifacts, labels, and the check it posts',
@@ -500,6 +500,12 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       },
     ],
     why: "The checkouts' overlays name only local bases; a remote one would be fetched by kustomize itself (by git, which GIT_ALLOW_PROTOCOL=file refuses, or HTTP).",
+  },
+  'scripts/check-kind.sh': {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ['vulnerabilities.yml coverage "Whether the proof is needed": scripts/check-kind.sh scan'],
+    why: "The change's own script, on its own checkout: `scan` runs git and yq there, and asks GitHub nothing.",
   },
   yq: {
     answeredBy: 'real',

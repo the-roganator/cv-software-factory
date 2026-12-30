@@ -2,7 +2,7 @@
 
 Deterministic gates (spec 4.1). Part of the [GitHub plane](README.md#github-plane).
 
-- **v1:** GitHub Actions on GitHub-hosted runners, with a target under 3 minutes and the jobs in parallel.
+- **v1:** GitHub Actions on GitHub-hosted runners, with the jobs in parallel and a target of about 4 minutes for `check`, all of it run; a change that needs [a cluster](#the-platform-check) takes about 8.
 - **Later:** visual regression and performance budgets for the app, an active DAST scan, load tests.
 
 ## The jobs
@@ -19,9 +19,17 @@ Deterministic gates (spec 4.1). Part of the [GitHub plane](README.md#github-plan
 - each image built, and a runner's prepare step run in the runner image ([agent runners](AGENT-RUNNERS.md#trying-a-runner)).
 - for a change to what the cluster runs, the cluster made from the change ([the platform check](#the-platform-check)).
 
-Beside them, not on every pull request, the daily scan (`vulnerabilities.yml`, [security scanning](SECURITY-SCANNING.md#the-daily-scan)) runs each day, on each push to `main` and by hand; a pull request that changes the scan itself runs it in its proving mode, read-only, against its base, which uploads nothing.
+Beside them, not on every pull request, the daily scan (`vulnerabilities.yml`, [security scanning](SECURITY-SCANNING.md#the-daily-scan)) runs each day, on each push to `main` and by hand; a pull request that changes the scan itself runs it in its proving mode, read-only, against its base, which uploads nothing ([when it is needed](SECURITY-SCANNING.md#the-daily-scan)).
 
 **A run the merge queue let go stops.** Each queue entry's commit has a branch of its own, and so a concurrency group of its own, and Actions has no event for the branch going, so nothing cancels the runs of an entry the queue ejects or Martin removes. Each job of `check` and `platform` that runs past a couple of minutes (the browser tests, the image builds, the cluster, and `check`'s own wait for a release or deploy on the entry ahead) starts `scripts/queue-branch-gone.sh watch` after its checkout. On a pull request it says so and does nothing. In the queue it leaves a watcher that asks the public repository once a minute, with no token, whether the entry's branch is there at the entry's commit. A branch is no proof by itself (GitHub's git can answer without the branch of an entry the queue still holds), so a run stops only on two answers: the queue made the entry's group again (its branch holds another commit, or another of the queue's branches holds the same pull request), whose new run stands for it; or the branch is gone, `main` does not hold the entry's commit, and the pull request's own timeline, read anonymously from the API, says the queue removed it. Either way it asks once more ten seconds later; the same again, it puts one notice in the running step's log saying why and stops that step, which fails the job and the run, and it ends the moment that step's processes have, sending nothing once the runner has gone on (SIGKILL ten seconds after SIGTERM only to what is still running of the step). An entry that merged, whose branch goes because `main` moved to its commit, a branch gone while the timeline says the entry is still queued (which puts one warning in the running step's log), and a remote or API that does not answer, stop nothing. In `platform`, a run stopped so uploads no `cluster` artifact, and its report prints the watcher's log instead, with what it read and each process it signalled.
+
+## The queue and the head
+
+**The queue repeats no browser test it need not.** The merge queue tests a pull request on `main` as it will be. When that is, file for file, what `check` already passed on at the pull request's head, a second run could say nothing new, so `scripts/check-kind.sh tested` says `tested`, and the browser tests, ZAP's scan and the image builds, the longest of its jobs, are skipped. The static checks, the lockfile scan and the unit and integration tests run every time: the queue's run of the tests is what proves six [guardrails](GUARDRAILS.md), and what a deploy or a release made on that commit stands on.
+
+- **The same files** means every file in the repository, its mode and its content, but for the digests in the App's pins of our own images, which no test reads ([ADR 0005](../architecture/adr/0005-images-deploy-through-pull-requests.md)). The queue's commit and the head must hold the same, and no commit on `main` since the head's base may have changed one. So a branch behind `main` by anything else is tested again, and so is one with an entry ahead of it in the queue.
+- **The pass** is read as [the platform check](#the-platform-check) reads its own: from GitHub alone, of `check.yml`'s latest runs at that head for that pull request, every one a success, within 24 hours (ZAP's rules and the registries move by themselves). The tests, the browser tests and the image builds must have run there and passed: a skipped job is no pass. A change of manifests alone, which runs no browser test and builds no image, is run in the queue as on its pull request.
+- **Anything it cannot read runs everything.** Its log says which run it took, or why it took none. The repository variable `CHECK_SKIP`, set to `off`, runs everything in the queue every time.
 
 ## The platform check
 

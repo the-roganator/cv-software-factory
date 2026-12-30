@@ -51,6 +51,10 @@ describe('make check in CI', () => {
     const shards = parts.filter((part) => part !== 'speed');
     expect(shards.length).toBeGreaterThan(1);
     expect(parts).toEqual([...shards.map((_, i) => `${i + 1}/${shards.length}`), 'speed']);
+    // A weight for each shard, one list for every part: with two, tests between their cuts would run twice or never.
+    const weights = [...job.matchAll(/PWTEST_SHARD_WEIGHTS: "([\d:]+)"/g)].map(([, list = '']) => list.split(':'));
+    expect(weights).toHaveLength(1);
+    expect(weights[0]).toHaveLength(shards.length);
     // Each part runs the tests its name says: a shard that ran another's would leave a share of the tests unrun.
     const tests = [...job.matchAll(/- part: (\S+)\n\s+tests: (.*)/g)].map(([, part, flags]) => [part, flags]);
     expect(tests).toEqual([
@@ -65,7 +69,7 @@ describe('make check in CI', () => {
     expect(check).toMatch(/^ {4}needs: \[kind, static, tests\]$/m);
     // Otherwise a part that failed, or a run cancelled, would skip the check, and a skipped job counts as passed.
     expect(check).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
-    // The tests are skipped for a release or a deploy and nothing else.
+    // The tests are skipped for a release or a deploy and nothing else: the queue's run proves six guardrails.
     expect(jobs.get('tests')).toMatch(
       /^ {4}if: \$\{\{ !cancelled\(\) && !contains\(fromJSON\('\["release", "deploy"\]'\), needs\.kind\.outputs\.kind\) \}\}$/m,
     );

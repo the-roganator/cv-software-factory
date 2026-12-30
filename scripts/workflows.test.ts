@@ -161,7 +161,9 @@ describe("flagd's pin, in check.yml", () => {
     expect(triggers(workflow)).toEqual(expect.arrayContaining(['pull_request', 'merge_group']));
     const [job] = Object.values(workflow.jobs).filter((each) => each.steps?.some((step) => step.name === FLAGD));
     // In the image builds, which skip only a release, as a release changes no pin.
-    expect(job?.if).toBe(expression("!cancelled() && needs.kind.outputs.kind != 'release'"));
+    expect(job?.if).toBe(
+      expression("!cancelled() && needs.kind.outputs.kind != 'release' && needs.kind.outputs.tested != 'tested'"),
+    );
     const step = job?.steps?.find((each) => each.name === FLAGD);
     expect(step).toMatchObject({ env: { GH_TOKEN: expression('github.token') } });
     expect(step).not.toHaveProperty('if');
@@ -718,7 +720,10 @@ describe('vulnerabilities.yml', () => {
     // The proving run reads the alerts, for the deadlines' counts, and writes nothing.
     expect(jobs.prove?.permissions).toEqual({ contents: 'read', packages: 'read', 'security-events': 'read' });
     expect(jobs.scan?.if).toBe(expression("github.event_name != 'pull_request'"));
-    expect(jobs.prove?.if).toBe(expression("github.event_name == 'pull_request'"));
+    // Only a pull request's `none`, from the step that reads what it changes, skips it: no answer runs it.
+    expect(jobs.prove?.if).toBe(
+      expression("github.event_name == 'pull_request' && needs.coverage.outputs.proof != 'none'"),
+    );
     // Only the scan uploads, and only from the default branch's push, the schedule or a run by hand.
     const uploads = Object.entries(jobs).flatMap(([id, job]) =>
       (job.steps ?? []).filter((step) => step.uses?.includes('upload-sarif')).map(() => id),
@@ -811,6 +816,29 @@ describe('vulnerabilities.yml', () => {
     expect(covered?.with?.ref).toBe(expression('github.event.pull_request.base.ref || github.sha'));
     expect(scanned?.with?.ref).toBe(expression('needs.coverage.outputs.base'));
     expect((jobs.prove as { needs?: unknown } | undefined)?.needs).toBe('coverage');
+  });
+
+  it('asks whether a pull request changes what the proof runs, of this repository’s own files alone', () => {
+    const steps = jobs.coverage?.steps ?? [];
+    const ours = expression("github.event_name == 'pull_request' && github.repository == job.workflow_repository");
+    const asks = steps.findIndex((step) => step.id === 'proof');
+    expect((steps[asks] as { if?: string } | undefined)?.if).toBe(ours);
+    expect(steps[asks]?.run).toContain('proof=$(scripts/check-kind.sh scan)');
+    expect(steps[asks - 1]?.with).toEqual({ path: 'change', 'fetch-depth': 2, 'persist-credentials': false });
+    expect(jobs.coverage?.outputs?.proof).toBe(expression('steps.proof.outputs.proof'));
+    // The tools whose pins it compares are those the proof's jobs install, and the pnpm coverage lists with.
+    const compared = /^SCAN_TOOLS='(.+)'$/m.exec(readFileSync('scripts/check-kind.sh', 'utf-8'))?.[1] ?? '[]';
+    const installed = [jobs.coverage, jobs.prove].flatMap((job) =>
+      (job?.steps ?? []).flatMap((step) => String(step.with?.install_args ?? '').split(' ')),
+    );
+    expect(new Set(JSON.parse(compared))).toEqual(new Set([...installed.filter(Boolean), 'pnpm']));
+  });
+
+  it('cancels a pull request’s older proof on a newer push, and no other run', () => {
+    expect((workflow as { concurrency?: unknown }).concurrency).toEqual({
+      group: `vulnerabilities-${expression("github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id")}`,
+      'cancel-in-progress': expression("github.event_name == 'pull_request'"),
+    });
   });
 
   it('proves itself on a change to anything its scan reads: every module scan.ts imports', () => {

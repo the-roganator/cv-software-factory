@@ -36,6 +36,14 @@ export const pinBranch = (branch: string): boolean =>
   `${branch}/` === PIN_PREFIX ||
   `${branch}/` === PIN_NEXT_PREFIX;
 
+/** The release pull request's branch, and where its commit is made before that branch moves (`releases.ts`). */
+export const RELEASE_BRANCH = `${FACTORY_PREFIX}release`;
+export const RELEASE_NEXT_BRANCH = `${FACTORY_PREFIX}release-next`;
+
+/** Whether a branch is one only the release watch writes, or is under one, as git keeps one ref of a path. */
+export const releaseBranch = (branch: string): boolean =>
+  [RELEASE_BRANCH, RELEASE_NEXT_BRANCH].some((own) => `${branch}/`.startsWith(`${own}/`));
+
 /**
  * Whether a branch's name is plain: letters, digits, dots, dashes and slashes alone, and no segment empty or starting
  * with a dot, as git refuses. A `.` segment, a tab or a line break is taken out of a URL before it is sent, and GitHub

@@ -56,12 +56,12 @@ moves_only_pins() {
   done <<< "$changes"
 }
 
-# Whether HEAD changes from HEAD^1 only the changelog, the release manifest and package.json's version line.
+# Whether HEAD changes from HEAD^1 only the changelog and package.json's version line.
 releases_only() {
   local files lines others
   files=$(git diff --name-only --no-renames HEAD^1 HEAD) || return 1
   [ -n "$files" ] || return 1
-  ! grep -vqxE 'CHANGELOG\.md|package\.json|\.release-please-manifest\.json' <<< "$files" || return 1
+  ! grep -vqxE 'CHANGELOG\.md|package\.json' <<< "$files" || return 1
   lines=$(git diff --unified=0 HEAD^1 HEAD -- package.json) || return 1
   others=$(grep -E '^[-+]' <<< "$lines" | grep -vE '^(\+\+\+|---) ' | grep -vE '^[-+]  "version": "[^"]+",$')
   [ -z "$others" ]

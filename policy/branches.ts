@@ -1,8 +1,8 @@
 /**
  * The branches the automation writes, in either repository, as ruleset patterns (`*` stops at a `/`, `**` does not):
  * the factory's App's, which it writes with its key (everything under `factory/`: a fix's branch, the pin watch's
- * `factory/pin/…` and `factory/pin-next/…`, the deploy watch's `factory/deploy/local`, the smoke run's and the red
- * team's; each repository's deploy branch; release-please's, which runs with the App's token), the merge queue's own,
+ * `factory/pin/…` and `factory/pin-next/…`, the deploy watch's `factory/deploy/local`, the release watch's
+ * `factory/release`, the smoke run's and the red team's; each repository's deploy branch), the merge queue's own,
  * which GitHub makes, and main, which the `main` ruleset holds. The `branches` ruleset leaves them alone
  * (`scripts/github-settings.ts`, where a test holds these to the names the code writes), so whoever holds the App's
  * key can still write them: what is on one is judged by the review gate as the App's change, never passed as Martin's
@@ -14,7 +14,6 @@ export const AUTOMATION_BRANCHES = [
   '~DEFAULT_BRANCH',
   'refs/heads/factory/**/*',
   'refs/heads/deploy/local',
-  'refs/heads/release-please--*',
   'refs/heads/gh-readonly-queue/**/*',
 ];
 

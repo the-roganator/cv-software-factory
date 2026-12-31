@@ -38,7 +38,6 @@ const BASE: Record<string, string> = {
   'deploy/base/console/deployment.yaml': 'kind: Deployment\n',
   'apps/console/src/main.ts': 'export {};\n',
   'CHANGELOG.md': '# Changelog\n',
-  '.release-please-manifest.json': '{ ".": "1.0.0" }\n',
   'package.json': '{\n  "name": "software-factory",\n  "version": "1.0.0",\n  "private": true\n}\n',
 };
 
@@ -270,11 +269,10 @@ describe('a deploy', () => {
 describe('a release', () => {
   const release = {
     'CHANGELOG.md': '# Changelog\n\n## 1.1.0\n',
-    '.release-please-manifest.json': '{ ".": "1.1.0" }\n',
     'package.json': (BASE['package.json'] ?? '').replace('1.0.0', '1.1.0'),
   };
 
-  it('is the App’s, into main, changing the changelog, the manifest and the version alone', () => {
+  it('is the App’s, into main, changing the changelog and the version alone', () => {
     expect(kind(repository(release), app).kind).toBe('release');
     expect(kind(repository(release), { ...app, base: 'other' }).kind).toBe('code');
     expect(kind(repository(release), { ...app, author: 'mrogan' }).kind).toBe('code');

@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /*
- * A release pull request runs no tests (check.yml's `release` kind): it changes only the changelog, the release
- * manifest and the version line of package.json, and nothing the tests run reads any of them, so the commit on main
- * it is made on, which passed the tests in the merge queue before it landed, stands for it. Its static half still
- * runs, and its JSON is linted there.
+ * A release pull request runs no tests (check.yml's `release` kind): it changes only the changelog and the version line
+ * of package.json, and nothing the tests run reads either from the checkout, so the commit on main it is made on, which
+ * passed the tests in the merge queue before it landed, stands for it. Its static half still runs, and its JSON is
+ * linted there.
  */
 
 /** The tracked files that match, or none: `git grep` exits 1 when nothing does. */
@@ -18,12 +18,11 @@ const named = (pattern: string, ...paths: string[]) => {
 
 describe('the files a release changes', () => {
   it('are named, but in prose, only where they are released or checked, never read from the checkout', () => {
-    expect(named('CHANGELOG\\.md|release-please-manifest', ':!*.md', ':!scripts/release-files.test.ts')).toEqual([
-      // release-please, which reads the manifest from main through GitHub's API.
+    expect(named('CHANGELOG', ':!*.md', ':!scripts/release-files.test.ts')).toEqual([
+      // The release watch, which reads them from main through GitHub's API.
+      'apps/factory/src/github/release-notes.ts',
       'apps/factory/src/github/releases.ts',
-      // Biome leaves the manifest as release-please writes it.
-      'biome.json',
-      'release-please-config.json',
+      'apps/factory/test/github/releases.test.ts',
       // The kind job, which tells a release by them.
       'scripts/check-kind.sh',
       'scripts/check-kind.test.ts',
@@ -48,6 +47,9 @@ describe('the files a release changes', () => {
       // The pin step's rule for a manifest's lines in the GitHub worker's guard: a dependency's range, and not its
       // version line, whose value is no pin.
       'apps/factory/src/github/paths.ts',
+      // The release watch and its tests, which read the version from GitHub, never from the checkout.
+      'apps/factory/src/github/release-notes.ts',
+      'apps/factory/src/github/releases.ts',
       // The coder's prompt, which tells it to move a dependency's range in package.json and never the lockfile.
       'apps/factory/src/line/agents/coder-prompt.ts',
       // The app's deploy queue's tests, whose App pin branch names package.json among its files.
@@ -58,8 +60,12 @@ describe('the files a release changes', () => {
       'apps/factory/test/github/pin-guard.test.ts',
       // The moves the scan made, Playwright's image with its library among them, and the ranges it moved in a manifest.
       'apps/factory/test/github/pin-made.test.ts',
-      // The pin step's guard and the bench's, on invented manifests' dependency ranges.
+      // The pin step's guard's tests, on invented manifests' dependency ranges.
       'apps/factory/test/github/pin-step.test.ts',
+      // The release notes' tests and the release watch's, on invented manifests.
+      'apps/factory/test/github/release-notes.test.ts',
+      'apps/factory/test/github/releases.test.ts',
+      // The bench's tests, on an invented manifest's ranges.
       'apps/factory/test/line/bench.test.ts',
       // flagd's evaluation library's own package.json, for the version the sides were recorded with.
       'apps/factory/test/line/compare.test.ts',

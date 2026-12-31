@@ -381,11 +381,11 @@ export const changedLines = (patch: string) =>
     .filter((line) => line.startsWith('+') || line.startsWith('-'))
     .map((line) => line.slice(1));
 
-/** The branches release-please opens its pull requests from. */
-const RELEASE_BRANCH = /^release-please--/;
+/** The branch the factory's App opens its release pull requests from (apps/factory/src/github/branches.ts). */
+const RELEASE_BRANCH = 'factory/release';
 
 /** The files a release changes, and no others. */
-const RELEASE_FILES = new Set(['CHANGELOG.md', 'package.json', '.release-please-manifest.json']);
+const RELEASE_FILES = new Set(['CHANGELOG.md', 'package.json']);
 
 /**
  * A line of the app's code, added or removed, that names a flag or asks one: the flag context's `flag`, by any route
@@ -448,7 +448,7 @@ export function tagsOf({ files, complete, headRef, owners, excused }: TagFacts):
       }
     }
   }
-  if (RELEASE_BRANCH.test(headRef)) add('release', `release-please's branch, ${headRef}`);
+  if (headRef === RELEASE_BRANCH) add('release', `the release branch, ${headRef}`);
   else if (files.length > 0 && files.every((f) => pathsOf(f).every((p) => RELEASE_FILES.has(p))))
     add('release', `only a release's files: ${files.map((f) => f.filename).join(', ')}`);
   if (!complete) add('code-owned', 'more files than GitHub lists: the rest are unread');

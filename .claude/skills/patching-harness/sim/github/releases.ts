@@ -1,5 +1,5 @@
 /**
- * A repository's tags, releases and activity, as release-please makes releases from merges, the harness's reset takes
+ * A repository's tags, releases and activity, as the worker makes releases from merges, the harness's reset takes
  * them away, and the reset reads when `main` was last put at its baseline (`/activity`). A release's tag is a real tag
  * in git: making a release on a tag that is not there makes it, at the commit it names, as GitHub does.
  */

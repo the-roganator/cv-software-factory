@@ -353,11 +353,9 @@ push_baseline() { # <copy> <dir>
   ruleset "$copy" active
   # The factory copy's one version tag, on the real commit its baseline starts from, which a reset's sweep of tags
   # takes and this puts back. It has the name of the real factory's last release before that commit, which is the
-  # version release-please holds as released there, for two readers.
-  # The worker runs release-please at each move of main, and release-please reads the commits back to its last
-  # release: with no release it takes the manifest's version's tag for one, and with neither it reads five hundred
-  # commits, some 550 calls a run of the App's 5,000 an hour, where the real factory's stops at its last release.
-  # And Dependabot follows a branch for a `uses:` pinned by commit only where the called repository has a version tag
+  # version released there, for two readers.
+  # The worker's release watch reads main's commits back to the tag of one of its last two releases, and fails where
+  # there is neither. And Dependabot follows a branch for a `uses:` pinned by commit only where the called repository has a version tag
   # that is not on the pinned commit, as the real factory's releases are (test 20): so the tag is never on the copy's
   # own baseline commit, which the app copy pins.
   if [[ $copy == "$FACTORY_COPY" ]]; then
@@ -620,7 +618,7 @@ reset_one() { # <copy> <dir>
   gh_retry issue list -R "$copy" --state all --limit 500 --json id --jq '.[].id' | while read -r id; do
     gh_retry api graphql -f query='mutation($id:ID!){deleteIssue(input:{issueId:$id}){clientMutationId}}' -f id="$id" >/dev/null
   done
-  # Releases and every tag, which release-please makes from merges after the baseline.
+  # Releases and every tag, which the worker makes from merges after the baseline.
   gh_retry release list -R "$copy" --limit 200 --json tagName --jq '.[].tagName' | while read -r t; do
     gh_retry release delete "$t" -R "$copy" --yes --cleanup-tag >/dev/null || true
   done

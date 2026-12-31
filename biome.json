@@ -6,7 +6,6 @@
       "**",
       "!docs",
       "!!scratch",
-      "!.release-please-manifest.json",
       "!**/*.md",
       "!deploy/base/flagd/featureflag-definition.yaml",
       "!**/overlays/local/*image/kustomization.yaml"

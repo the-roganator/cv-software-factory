@@ -23,22 +23,6 @@ trustPolicy: no-downgrade # refuse a release published with weaker provenance th
 trustPolicyExclude:
   # Published by the same maintainer without provenance in January 2025, after two releases with it; used by Vitest.
   - why-is-node-running@3.2.2
-  # Octokit's v9 line, which release-please (run by the GitHub worker) still uses: the February 2025 backport of a
-  # ReDoS fix, published by GitHub's own octokitbot without provenance, after the v10 line had it.
-  - "@octokit/endpoint@9.0.6"
-  # semver's v5 line, which release-please's changelog writer reaches through meow: the July 2023 backport
-  # of a ReDoS fix, published by an npm CLI maintainer without provenance, after the v7 line had it.
-  - semver@5.7.2
-# Each override lifts one parent's copy of a package past a fix, as parent>child@<fix, and only while every version of
-# the parent in the lockfile asks for a range wholly below the fix: scripts/overrides.test.ts fails on one that no longer
-# does, so the pull request that moves the parent takes the override out.
-overrides:
-  # GHSA-g3hv-75wg-m249: minimatch before 11.0.1, at optimizationLevel 2 or more, can be made to amplify a pattern's
-  # parts into a denial of service, and no 10.x release fixes it. Neither user here sets that level, but the
-  # vulnerable version is still reported. release-please (through @google-automations/git-file-utils) still asks for
-  # ^10, and uses only matching, which 11 keeps; it is lifted alone, so a package written for an older minimatch is not
-  # moved to 11 unseen.
-  "@google-automations/git-file-utils>minimatch@<11.0.1": ^11.0.1
 allowBuilds:
   lefthook: false # its postinstall only installs the git hooks, which `prepare` does
   protobufjs: false # its postinstall only prints a version-scheme warning

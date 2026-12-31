@@ -14,7 +14,7 @@ Sends risky changes to a human. Part of the [GitHub plane](README.md#github-plan
 | `dependency-change` | a lockfile or package manifest (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and the like), or `.npmrc` or `.pnpmfile.cjs`, which say where packages come from and what runs as they install, anywhere |
 | `security-headers` | the app's header settings, `src/headers.ts`; or a line added or removed anywhere in the app's `src/` (not its tests) that names a security header in any case (`Content-Security-Policy` and its `-Report-Only`, `Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, the three `Cross-Origin-*-Policy`) or `SECURITY_HEADERS`, so a header set outside that file is caught too; or such a file GitHub gives no patch of |
 | `code-owned` | a path CODEOWNERS on `main` gives Martin; or a diff too large for GitHub to list whole |
-| `release` | release-please's branch, or a change to a release's files alone |
+| `release` | the release branch, `factory/release`, or a change to a release's files alone |
 | `improvement` | the app's typed list of flag names, `src/flag-names.ts`; or a line of the app's code (`src/`, not its tests), added or removed, that names `flag` or calls `.on(`; or such a file GitHub gives no patch of |
 | `out-of-scope` | the planner or the reviewer, on the spec: held before the coder starts, in every mode (`ALWAYS_HELD`, `line/machine.ts`; [holds](ORCHESTRATOR.md#holds-and-martins-answers)). Not in a diff. |
 
@@ -22,7 +22,7 @@ The rule, the first that holds:
 
 | Rule | Passes |
 |---|---|
-| `martin-opened` | a pull request Martin opened from a branch here that is not one of the automation's (`AUTOMATION_BRANCHES`, `policy/branches.ts`: `factory/…`, `deploy/local`, release-please's, the merge queue's). Those the App's key writes too, so a pull request of his from one is judged by the rules below; every other branch only he and Dependabot may write ([the `branches` ruleset](REPOSITORIES-AND-RULESETS.md)) |
+| `martin-opened` | a pull request Martin opened from a branch here that is not one of the automation's (`AUTOMATION_BRANCHES`, `policy/branches.ts`: `factory/…`, `deploy/local`, the merge queue's). Those the App's key writes too, so a pull request of his from one is judged by the rules below; every other branch only he and Dependabot may write ([the `branches` ruleset](REPOSITORIES-AND-RULESETS.md)) |
 | `martin-approved-head` | one whose head Martin's latest verdict approves: a push after his approval needs it again |
 | `exact-pin` | the factory's App's, every changed line a `digest:` under `deploy/`, each image signed by its repository's `build.yml` on `main` (cosign), from a commit `ahead` of the pin it replaces; or, in the app's repository, Dependabot's, every changed line a call of them, each moved from one commit to one later commit on the factory's `main` ([below](#an-exact-pin-of-the-factorys-workflows)) |
 | `move` | the factory's App's, in either repository, that is exactly the moves of the daily scan of `main` its description names and nothing else, made by the gate and compared with what the merge makes ([below](#a-move)) |

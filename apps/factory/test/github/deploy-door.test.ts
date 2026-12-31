@@ -260,6 +260,34 @@ describe('the deploy queue takes only what the deploy watch made and left', () =
     expect(enqueues).toEqual([{ pullRequestId: `PR_${number}`, expectedHeadOid: watched }]);
   });
 
+  it('refuses every way onto the release watch’s branches, or its pull request', async () => {
+    const { repo, url, actions } = await worker();
+    await actions.setBranch(FACTORY, 'factory/release', repo.main);
+    const { number } = await actions.openPullRequest(FACTORY, {
+      head: 'factory/release',
+      base: 'main',
+      title: 'chore(main): release 1.0.0',
+      body: '',
+    });
+    const pull = { base: 'main', title: 't', body: '' };
+    const refused = [
+      ['setBranch', { branch: 'factory/release', sha: repo.main, force: true }],
+      ['setBranch', { branch: 'factory/release-next', sha: repo.main }],
+      ['setBranch', { branch: 'factory/release/x', sha: repo.main }],
+      ['deleteBranch', { branch: 'factory/release' }],
+      ['applyPatch', { branch: 'factory/release', expectedHead: repo.main, patch: 'diff', message: 'm' }],
+      ['openPullRequest', { ...pull, head: 'factory/release' }],
+      ['openPullRequest', { ...pull, head: 'refs/heads/factory/release-next' }],
+      ['updatePullRequest', { number, title: 'chore(main): release 9.0.0' }],
+      ['closePullRequest', { number, comment: 'closed by a worker' }],
+    ] as const;
+    for (const [action, args] of refused) {
+      const said = await ask(url, action, { repo: FACTORY, ...args });
+      expect(said, action).toMatchObject({ status: 422, message: expect.stringContaining('release watch') });
+    }
+    expect(repo.refs.get('factory/release')).toBe(repo.main);
+  });
+
   it('refuses a worker’s pull request from deploy/local after Martin closed the watch’s, so nothing is queued', async () => {
     const { repo, url, enqueues, queue, actions } = await worker();
     await actions.setBranch(FACTORY, 'deploy/local', repo.main, { force: true });

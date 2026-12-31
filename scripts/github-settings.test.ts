@@ -7,6 +7,8 @@ import {
   PIN_NEXT_PREFIX,
   PIN_PREFIX,
   RED_TEAM_PREFIX,
+  RELEASE_BRANCH,
+  RELEASE_NEXT_BRANCH,
 } from '../apps/factory/src/github/branches.ts';
 import { DEPLOYS, scratchBranch } from '../apps/factory/src/github/deploy-targets.ts';
 import { REFUSAL_BRANCH } from '../apps/factory/src/github/refusal.ts';
@@ -439,7 +441,7 @@ describe('the ruleset on every branch that is not the automation’s', () => {
     }
   });
 
-  it('leaves alone every branch the factory’s App, release-please and the merge queue write', () => {
+  it('leaves alone every branch the factory’s App and the merge queue write', () => {
     const written = [
       branchFor('1296', 'A wrong price on the product page'),
       `${PIN_PREFIX}postgres-17.6`,
@@ -450,8 +452,8 @@ describe('the ruleset on every branch that is not the automation’s', () => {
       SMOKE_BRANCH,
       REFUSAL_BRANCH,
       ...DEPLOYS.flatMap((target) => [target.branch, scratchBranch(target)]),
-      'release-please--branches--main',
-      'release-please--branches--main--components--worlds-worst-website',
+      RELEASE_BRANCH,
+      RELEASE_NEXT_BRANCH,
       'gh-readonly-queue/main/pr-1218-c7d8b3790000000000000000000000000000abcd',
     ];
     for (const branch of written) expect(held(branch), branch).toBe(false);

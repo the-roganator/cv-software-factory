@@ -766,12 +766,8 @@ describe('risk tags from the diff', () => {
   });
 
   it('tags a release: its branch, or its files alone', () => {
-    expect(tags([changed('CHANGELOG.md')], { headRef: 'release-please--branches--main' }).map((t) => t.tag)).toEqual([
-      'release',
-    ]);
-    expect(tags([changed('CHANGELOG.md'), changed('.release-please-manifest.json')]).map((t) => t.tag)).toEqual([
-      'release',
-    ]);
+    expect(tags([changed('CHANGELOG.md')], { headRef: 'factory/release' }).map((t) => t.tag)).toEqual(['release']);
+    expect(tags([changed('CHANGELOG.md')]).map((t) => t.tag)).toEqual(['release']);
     // A fix that also writes the changelog is no release.
     expect(tags([changed('CHANGELOG.md'), changed('src/a.ts')])).toEqual([]);
   });

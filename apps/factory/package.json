@@ -36,7 +36,7 @@
     "@software-factory/events": "workspace:*",
     "@software-factory/store": "workspace:*",
     "@software-factory/triage": "workspace:*",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "pino": "^10.4.0",
     "pixelmatch": "^8.0.0",
     "playwright": "^1.66.1",

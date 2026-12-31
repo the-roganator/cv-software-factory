@@ -320,7 +320,7 @@ The gateway counts every call it takes, a judgement's or an agent's, over OTLP (
 | `gateway_call_duration_milliseconds` | histogram | `outcome` |
 | `factory_gateway_spend_usd_total` | counter, in US dollars | nothing more |
 | `gateway_tokens_total` | counter | `outcome`, and `kind`: `input`, `output`, `cache_read` or `cache_write` |
-| `gateway_provider_errors_total` | counter | `status`: the HTTP status the provider answered, or `network`, `timeout`, `malformed` or `broken` (a stream that reported an error or broke off); each failed attempt, the ones TypeSafe retries included |
+| `gateway_provider_errors_total` | counter | `status`: the HTTP status the provider answered, or `network`, `timeout`, `malformed` or `broken` (an answer that broke off, streamed or read whole, or a stream that reported an error); each failed attempt, the ones TypeSafe retries included |
 | `gateway_cap_refusals_total` | counter | `cap`: `day`, `month`, `work-item`, or `provider` (one the factory does not own) |
 | `gateway_cap_spent_usd` | gauge | `cap` (`day`, `month`) and `profile` |
 | `gateway_cap_limit_usd` | gauge | `cap` (`day`, `month`, `work-item`) and `profile`; -1 for a month with no cap |

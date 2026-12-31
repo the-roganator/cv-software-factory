@@ -35,7 +35,7 @@ export interface Alert {
 export type Change = { number: number; to: 'dismissed'; comment: string } | { number: number; to: 'open' };
 
 /** The scan's own categories, `vulnerabilities/01` to `vulnerabilities/20`, and only those. */
-const OURS = Array.from({ length: LIMITS.runs }, (_, index) => category(index));
+export const OURS = Array.from({ length: LIMITS.runs }, (_, index) => category(index));
 
 /** Whether an alert is the scan's: Trivy's, in one of its categories. */
 export const isOurs = (alert: Alert) =>

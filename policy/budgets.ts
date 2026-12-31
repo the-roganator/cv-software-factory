@@ -57,6 +57,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/scan.ts': { lines: 1088, function: 94, complexity: 39, comment: 12 },
   'apps/factory/src/vulnerabilities/state.ts': { lines: 406, function: 30, complexity: 7, comment: 12 },
   'apps/factory/src/vulnerabilities/trivy-pin.ts': { lines: 11, function: 0, complexity: 0, comment: 4 },
+  'apps/factory/src/vulnerabilities/upload-again.ts': { lines: 57, function: 12, complexity: 6, comment: 9 },
   'apps/factory/src/vulnerabilities/versions.ts': { lines: 124, function: 11, complexity: 14, comment: 7 },
   'apps/factory/src/vulnerabilities/zip.ts': { lines: 81, function: 41, complexity: 34, comment: 9 },
   'apps/runner/src/pins.ts': { lines: 1098, function: 65, complexity: 27, comment: 12 },

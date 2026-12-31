@@ -16,13 +16,13 @@ resources:
 - ../../../base/line-reads-admission
 - ../../../base/patching-reads-pods
 images:
-- digest: sha256:6e9074e4650b9321af84b9b4138ae3db47d34a91f217d93352405ae4a18648f7
+- digest: sha256:f186801756baaa66489be925618fcfe9f4b3e28636d661e5002948ad74a3abb1
   name: factory
   newName: ghcr.io/the-roganator/cv-software-factory/factory
-- digest: sha256:bd65a2043f87b86c907990d9b29024657a99a40913830e7aeb5e67f638edd461
+- digest: sha256:e30d188075f814a4c7091062cb516624ebceee7122c48d7869deccf4cafa6abe
   name: factory-browser
   newName: ghcr.io/the-roganator/cv-software-factory/factory-browser
-- digest: sha256:a48cd9bbd0e1ca23d63f0e7dc124e765d6ea620d7ba9fc8cd9d3dfa8e8c96e5e
+- digest: sha256:32213b97d4b1fc5aa7167ef3752f7bcb9bd60dda3f2f932461dc7ddf32e5ea17
   name: factory-runner
   newName: ghcr.io/the-roganator/cv-software-factory/factory-runner
 # The line starts runners with the runner image it is pinned to here, so its reference goes into the line's settings.

@@ -688,7 +688,7 @@ function apply(name: string, requiredChecks: string[]): void {
     gh('PUT', '/actions/permissions/fork-pr-contributor-approval', FORK_RUN_APPROVAL),
   );
 
-  // The release pull request carries release-please's labels; a deploy pull request, which the App opens, this one.
+  // A deploy pull request, which the App opens, carries this label.
   const deployLabel = {
     name: 'deploy: local',
     color: '0e8a16',

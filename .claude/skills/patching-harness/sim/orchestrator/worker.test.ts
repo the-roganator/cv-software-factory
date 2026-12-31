@@ -116,7 +116,7 @@ describe('the GitHub worker in-process', () => {
     return worker;
   };
 
-  it('is built with its watches, release-please’s taken off, and asks nothing until the loop runs it', async () => {
+  it('is built with its watches, the releases’ taken off, and asks nothing until the loop runs it', async () => {
     const w = await start();
     expect(w.watching).toContain(`pins in ${SCRATCH.factory}`);
     expect(w.watching).toContain(`issues in ${SCRATCH.app}`);

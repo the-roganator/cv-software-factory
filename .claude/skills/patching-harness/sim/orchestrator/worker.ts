@@ -29,8 +29,8 @@ export const API = 'https://api.github.com';
 export const GHCR = 'https://ghcr.io';
 
 /**
- * The release watches, which are taken off the poller before its first tick: release-please (`releases.ts`) asks GitHub
- * with a client of its own, which no `fetch` handed in reaches.
+ * The release watches (`releases.ts`), which are taken off the poller before its first tick: a release moves no pin, and
+ * its pull request would only add to every history.
  */
 const OUTSIDE = /^releases in /;
 

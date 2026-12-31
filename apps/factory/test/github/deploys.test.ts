@@ -37,7 +37,6 @@ import {
 } from '../../src/github/deploys.ts';
 import { APP_USER, IssueRefused } from '../../src/github/issues.ts';
 import { type Registry, RegistryError } from '../../src/github/registry.ts';
-import { releaseWatch } from '../../src/github/releases.ts';
 import { pipeline, type Signatures, type Signer, UnsignedError } from '../../src/github/signatures.ts';
 import { calls, client, quiet, type Route, type Sent } from './fake.ts';
 
@@ -1345,54 +1344,6 @@ describe('the newest build, as the line reads it', () => {
       proposals,
     )();
     expect(proposals.build(FACTORY.repo, FACTORY.branch)).toBeNull();
-  });
-});
-
-describe('the release watch', () => {
-  const REPO = 'the-roganator/cv-software-factory';
-  function main() {
-    let head = 'a';
-    const { github: gh } = client([
-      {
-        method: 'GET',
-        path: `/repos/${REPO}/git/ref/heads/main`,
-        answer: () => ({ body: { object: { sha: commit(head) } } }),
-      },
-    ]);
-    return {
-      gh,
-      move: (to: string) => {
-        head = to;
-      },
-    };
-  }
-
-  it('runs release-please each time main moves, and not again until it does', async () => {
-    const { gh, move } = main();
-    let runs = 0;
-    const pass = releaseWatch(gh, REPO, quiet, async () => {
-      runs += 1;
-      return { releases: [], pullRequests: [] };
-    });
-    await pass();
-    await pass();
-    move('b');
-    await pass();
-    expect(runs).toBe(2);
-  });
-
-  it('does not run again every minute after a run that failed, but does when main moves', async () => {
-    const { gh, move } = main();
-    let runs = 0;
-    const pass = releaseWatch(gh, REPO, quiet, async () => {
-      runs += 1;
-      throw new Error('no release-please-config.json');
-    });
-    await expect(pass()).rejects.toThrow();
-    await pass();
-    move('b');
-    await expect(pass()).rejects.toThrow();
-    expect(runs).toBe(2);
   });
 });
 

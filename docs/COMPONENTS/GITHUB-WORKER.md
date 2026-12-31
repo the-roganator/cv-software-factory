@@ -287,7 +287,14 @@ Closing one tells Dependabot not to propose those versions again, which is right
 
 ### Releases
 
-`github/releases.ts`. Each time main moves, release-please, run as a library with the App's token, tags and publishes a merged release and keeps the release pull request current. Releases do not run in a dry run.
+`github/releases.ts`, for each repository, with what a release says in `github/release-notes.ts`. The version is `package.json`'s, and `CHANGELOG.md` is the record of what has been released.
+
+- **The release pull request**, from `factory/release`, moves the version and adds a section to the changelog: main's features, fixes, performance changes, reverts and breaking changes (marked `!`), by their Conventional Commits. A feature or a breaking change moves the minor version and anything else the patch, until 1.0.0; from then a breaking change moves the major.
+- **It is made once main has been still for an hour,** and made again only when main has a change it does not list. A merge, its build and its deploy each move main, so a busy stretch costs the pull request one round of checks at its end, not one for each merge. A worker that starts again counts the hour from its start.
+- **It is Martin's to merge,** as the review gate holds every release for him. On its next pass the worker tags the merge commit and publishes the release, with the changelog's section as its notes. One he closes is opened again the next time main moves and has then been still for an hour.
+- **Nothing is lost between two.** A change that merges after the pull request was last made and before it merges is in that release's code and not in its changelog, so the next lists it: each looks back to the release before the last, for whatever the changelog has not listed.
+
+No worker that asks the door may write the branch, open a pull request from it or act on one. Releases do not run in a dry run.
 
 ## Without a key
 

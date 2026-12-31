@@ -34,7 +34,7 @@ import { checksFailed } from './queue-waits.ts';
 import { LiveReads } from './reads.ts';
 import { RefusalRecorder } from './refusals.ts';
 import { Registry } from './registry.ts';
-import { quietReleasePlease, releaseWatch } from './releases.ts';
+import { releaseWatch } from './releases.ts';
 import { createWorkerServer, PATCHING_READS } from './server.ts';
 import { Signatures } from './signatures.ts';
 import { workflowPinQueueWatch } from './workflow-pin-queue.ts';
@@ -196,8 +196,8 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
           `Dependabot's duplicates in ${repo}`,
           duplicateWatch({ github, guard, source, recorder, log }, repo),
         );
-      quietReleasePlease(log);
-      for (const repo of config.repositories) poller.watch(`releases in ${repo}`, releaseWatch(github, repo, log));
+      for (const repo of config.repositories)
+        poller.watch(`releases in ${repo}`, releaseWatch({ github, actions, log }, repo));
     }
   }
   const server = createWorkerServer({

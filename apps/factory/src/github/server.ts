@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { entryProblem, MOST_CONTRADICTED } from '../gates/contradicts.ts';
 import type { SignedRefusal } from '../signed-refusals.ts';
 import type { Actions } from './actions.ts';
-import { BranchRefused, guardWritable, pinBranch, plainBranch } from './branches.ts';
+import { BranchRefused, guardWritable, pinBranch, plainBranch, releaseBranch } from './branches.ts';
 import { GitHubError } from './client.ts';
 import { DeployRefused, deployLabel, QUEUED_DEPLOYS, QUEUES_DEPLOYS_IN, scratchBranch } from './deploy-targets.ts';
 import { MAX_CARRIES } from './deploy-words.ts';
@@ -273,8 +273,8 @@ const guardIssueAsked =
   };
 
 /**
- * Throws `BranchRefused` for any action a worker asks on one of the pin watch's pull requests, or here the deploy
- * watch's, by its branch as GitHub has it now: every action that names a pull request or issue by its number
+ * Throws `BranchRefused` for any action a worker asks on one of the pin watch's pull requests, the release watch's, or
+ * here the deploy watch's, by its branch as GitHub has it now: every action that names a pull request or issue by its number
  * (`numberOf`: `number`, or `pullRequest`'s), so one added later that names it so is too, and none is allowed, as only
  * each watch acts on its own. A number that is no pull request is an issue's, and not the queues' concern.
  */
@@ -299,6 +299,11 @@ async function guardPinNumber(repo: string, args: Record<string, unknown>, reads
   }
   if (pinBranch(head)) {
     throw new BranchRefused(`#${number} is the pin watch's pull request, from ${head}: only the pin watch acts on it.`);
+  }
+  if (releaseBranch(head)) {
+    throw new BranchRefused(
+      `#${number} is the release watch's pull request, from ${head}: only the release watch acts on it.`,
+    );
   }
   if (deployBranch(repo, head)) {
     throw new BranchRefused(
@@ -337,6 +342,15 @@ function guardDeployWatch(repo: string, args: Record<string, unknown>): void {
     const watched = QUEUED_DEPLOYS.map((target) => labelAsRead(deployLabel(target)));
     if (labels.some((label) => typeof label === 'string' && watched.includes(labelAsRead(label)))) {
       throw new BranchRefused(`Only the deploy watch gives a pull request or issue a deploy label.`);
+    }
+  }
+}
+
+/** Throws `BranchRefused` for writing the release watch's branches (`branch`), or opening a pull request from one (`head`). */
+function guardReleaseWatch(args: Record<string, unknown>): void {
+  for (const named of [args.branch, args.head]) {
+    if (typeof named === 'string' && releaseBranch(named.replace(/^refs\/heads\//, ''))) {
+      throw new BranchRefused(`${named} is the release watch's: no worker that asks writes it or opens it.`);
     }
   }
 }
@@ -676,6 +690,7 @@ export function createWorkerServer({
     let result: unknown;
     try {
       guardDeployWatch(repo, parsed.data as Record<string, unknown>);
+      guardReleaseWatch(parsed.data as Record<string, unknown>);
       await guardPinNumber(repo, parsed.data as Record<string, unknown>, reads);
       if (name === 'enqueuePullRequest') guardEnqueue(repo);
       if (name === 'setBranch') {

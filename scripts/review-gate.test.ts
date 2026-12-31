@@ -65,7 +65,7 @@ describe('the review gate (ADR 0014)', () => {
       'factory/deploy/local',
       'factory/fix-1027',
       'deploy/local',
-      'release-please--branches--main',
+      'factory/release',
       'gh-readonly-queue/main/pr-9-abc',
     ]) {
       const his = { ...pr(MARTIN), head: { sha: HEAD, ref, repo: { full_name: 'o/r' } } };

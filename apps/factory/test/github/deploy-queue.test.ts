@@ -215,8 +215,8 @@ describe('the deploy queue watch', () => {
   it('never queues a release, a pull request of another profile, Martin’s, a draft or another branch’s', async () => {
     const release = pull({
       title: 'chore(main): release 1.4.0',
-      labels: [{ name: 'autorelease: pending' }],
-      head: { ref: 'release-please--branches--main', sha: HEAD, repo: { full_name: REPO } },
+      labels: [],
+      head: { ref: 'factory/release', sha: HEAD, repo: { full_name: REPO } },
     });
     const others = [
       release,
@@ -249,7 +249,7 @@ describe('the deploy queue watch', () => {
 
   it('never queues a head the gate held, judged by another rule, has not judged, or judged at another head', async () => {
     const verdicts = [
-      verdict(HEAD, { rule: 'held', tags: [{ tag: 'release', because: ['release-please--branches--main'] }] }),
+      verdict(HEAD, { rule: 'held', tags: [{ tag: 'release', because: ['factory/release'] }] }),
       verdict(HEAD, { rule: 'held', pending: 'cosign did not answer' }),
       verdict(HEAD, { rule: 'low-risk' }),
       verdict(HEAD, { rule: 'martin-approved-head' }),

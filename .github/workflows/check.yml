@@ -695,6 +695,8 @@ jobs:
           echo "flagd $tag builds against the operator's API $builds, the version $definition is vendored at"
       # Reads main's cache of each image's amd64 layers, which build.yml writes, and writes none of its own: a pull
       # request's cache serves only its own runs, and would crowd main's out of the repository's 10 GB.
+      # Each build has ten minutes, where one usually takes under one: a runner that downloads the cache at a crawl fails
+      # here, rather than holding the merge queue for the hour the job has.
       - if: env.BUILD == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Each base image a Dockerfile pins, from CI's copy of it (scripts/ci-images.sh, with crane).
@@ -710,6 +712,7 @@ jobs:
         run: scripts/ci-images.sh contexts console factory browser runner
       - if: env.BUILD == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 10
         with:
           context: .
           file: apps/console/Dockerfile
@@ -718,6 +721,7 @@ jobs:
           cache-from: type=gha,scope=console-amd64
       - if: env.BUILD == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 10
         with:
           context: .
           file: apps/factory/Dockerfile
@@ -726,6 +730,7 @@ jobs:
           cache-from: type=gha,scope=factory-amd64
       - if: env.BUILD == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 10
         with:
           context: .
           file: apps/factory/Dockerfile.browser
@@ -735,6 +740,7 @@ jobs:
       # The runner image is kept, to run below.
       - if: env.BUILD == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 10
         with:
           context: .
           file: apps/runner/Dockerfile
@@ -766,6 +772,7 @@ jobs:
           fi
       - if: steps.devcontainer.outputs.build == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 10
         with:
           context: .devcontainer
           file: .devcontainer/Dockerfile

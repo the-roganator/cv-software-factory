@@ -6,7 +6,9 @@
  * It is in the first view, as the rest of `project()` is, so it is kept small. Patching's summary and sheet import from
  * here rather than carry a second copy, and the rest of the day's projection is in their chunks (`patching.ts`).
  */
+
 import { asksNothing, type MoveLane, type PayloadOf, type PublicEvent } from '@software-factory/events';
+import { REPOSITORIES } from '../repositories.ts';
 
 /** The role that appends the sense's day. */
 export const PATCHING_ROLE = 'factory_patching';
@@ -394,11 +396,15 @@ export function targetWords(to: string): string {
   return shortDigests(to).trim();
 }
 
+/** What a lockfile's row is called where its package is not given: the scan's own name for it is written for its log. */
+export const lockfileWords = (repository: string | undefined) =>
+  `a package in ${repository === REPOSITORIES.app ? 'the app’s' : 'the factory’s'} lockfile`;
+
 /** A row that waits on Martin, as the card counts it: its group, its deadline, and what to call it. */
 export interface WaitingRow {
   group: PatchGroup;
   deadline: number | undefined;
-  /** What moves; undefined for a lockfile's package the public view withholds. */
+  /** What moves; undefined for a lockfile's package the event does not give. */
   name: string | undefined;
   repository: string;
   lockfile: boolean;
@@ -431,9 +437,9 @@ export function waitingRows(day: Day): WaitingRow[] {
         {
           group: GROUP_OF[standing.why],
           deadline: deadline(w.deadline),
-          name: w.name,
+          name: w.lockfile ? undefined : w.name,
           repository: r.repository,
-          lockfile: false,
+          lockfile: w.lockfile === true,
         },
       ];
     }),

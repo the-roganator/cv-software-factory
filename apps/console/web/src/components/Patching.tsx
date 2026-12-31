@@ -86,7 +86,7 @@ function named(row: PatchingRow): [name: string, where: string, app: boolean] {
       !running && isApp(row),
     ];
   }
-  return [row.name ?? '', pinAt(row), isApp(row)];
+  return [row.name ?? lockfileName(row), pinAt(row), isApp(row)];
 }
 
 /** Where a move's pin is: its first two, and how many more. */

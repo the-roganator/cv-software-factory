@@ -31,6 +31,7 @@ import {
   saidTo,
   type WayThere,
 } from '../projection/index.ts';
+import { lockfileWords } from '../projection/patch-needs.ts';
 import { REPOSITORIES } from '../repositories.ts';
 import { CanaryAnswers } from './Canary.tsx';
 import { FlagDialog, stageWords } from './Flags.tsx';
@@ -555,9 +556,7 @@ function PatchingCard({
 }) {
   const id = useId();
   const { first, waiting } = need;
-  const firstName = first
-    ? (first.name ?? `a package in ${first.repository === REPOSITORIES.app ? 'the app’s' : 'the factory’s'} lockfile`)
-    : undefined;
+  const firstName = first ? (first.name ?? lockfileWords(first.repository)) : undefined;
   const soon = first?.deadline !== undefined && first.deadline - now <= 24 * 3_600_000;
   return (
     <article className="need raised ruled" aria-labelledby={id}>

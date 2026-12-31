@@ -332,9 +332,8 @@ test('a row with no versions to say keeps every other cell under its header', as
   if (!day) throw new Error('the samples have no patching.read');
   const sent = day.payload as { repositories: { waiting: unknown[] }[] };
   // The same day, with a lockfile's pin inside its wait, which the scan names by its files alone.
-  const name = 'a package in `pnpm-lock.yaml`';
   const wait = {
-    name,
+    name: 'a package in `pnpm-lock.yaml`',
     pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
     from: '',
     lockfile: true,
@@ -351,7 +350,10 @@ test('a row with no versions to say keeps every other cell under its header', as
   await page.goto(consoleUrl({ at: END + 60_000 }));
   await ready(page);
   await summary(page).getByRole('button', { name: 'All 23 moves' }).click();
-  const [bare, whole] = [row(page, name), row(page, 'example/cache')];
+  // Named as the withheld moves of the same lockfile are, which wait on Martin.
+  const bare = row(page, 'A package in the factory’s lockfile').filter({ hasText: 'Inside its wait' });
+  const whole = row(page, 'example/cache');
+  await expect(bare).toHaveCount(1);
   await expect(bare.locator('.ft')).toHaveCount(0);
   await expect(whole.locator('.ft')).toHaveCount(1);
   const lefts = (of: typeof bare) =>

@@ -10,6 +10,7 @@
  */
 import { type AsksNothing, asksNothing } from '@software-factory/events';
 import { capital, count, plural, when } from '../format.ts';
+import { lockfileWords } from '../projection/patch-needs.ts';
 import type { PatchGroup, PatchingRow, Pull } from '../projection/patching.ts';
 import { REPOSITORIES } from '../repositories.ts';
 
@@ -83,9 +84,8 @@ export const withheld = (row: PatchingRow) =>
 
 const isApp = (row: PatchingRow) => row.repository === REPOSITORIES.app;
 
-/** A withheld lockfile row's name. */
-export const lockfileName = (row: Pick<PatchingRow, 'repository'>) =>
-  `A package in ${row.repository === REPOSITORIES.app ? 'the app’s' : 'the factory’s'} lockfile`;
+/** The name of a lockfile's row whose package the event does not give. */
+export const lockfileName = (row: Pick<PatchingRow, 'repository'>) => capital(lockfileWords(row.repository));
 
 /** Who moves a row, as its pill says it, before its number. */
 export function routeWords(row: PatchingRow, who: Who): string {

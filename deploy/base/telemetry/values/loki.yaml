@@ -36,14 +36,6 @@ loki:
 rbac:
   namespaced: true
 
-# The rules' sidecar, pinned here in place of the chart's own: it replaced 2.11.2, which carries a Critical in its
-# Python certifi (GHSA-6q48-6c7w-9gw2) that 2.14.3 fixes. It can go once the chart brings 2.14.3 or later, as 20.2.2
-# does. By digest, the tag's index, with the tag kept beside it for the reader, as Kyverno's are; the scan lists it as
-# a pin of its own, and the factory moves it.
-sidecar:
-  image:
-    tag: 2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
-
 singleBinary:
   replicas: 1
   # Its own metrics, on its HTTP port, for Prometheus to scrape.

@@ -30,7 +30,7 @@ import type { RolloutRef } from '../release/rollout-ref.ts';
 import { KubeError, type KubeWriter } from '../runners/kube.ts';
 import type { FlagsHeld } from './flags-held.ts';
 import type { ReleaseControls } from './rollout.ts';
-import { adminEvent, appendMade, checked, Refused, type Session, steppedUpNow } from './store.ts';
+import { adminEvent, appendMade, checked, Refused, refuseEnded, type Session, steppedUpNow } from './store.ts';
 
 /** A stage as the slider sends it: a share is checked against policy's, and refused if it is not one. */
 const stage = z.discriminatedUnion('stage', [
@@ -161,6 +161,8 @@ export class FlagStages {
       intoShare ? this.#around(flag, held.stages) : ({} as Around),
       steppedUpNow(this.#sql, session),
     ]);
+    // The session may have ended during those reads, and nothing is waited for between here and the write.
+    await refuseEnded(this.#sql, session);
     const now: FlagNow = { stage, ...history, ...(stagedOn && { stagedOn }) };
     const move = moveOf(flag, now, to, around);
     if (move.refused) throw new Refused('stage', 409, move.refused);

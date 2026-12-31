@@ -8,12 +8,12 @@
  * from the request but the attack's id: the kind, the category and the title are the service's.
  */
 import { ATTACKS, type Attack, upcast } from '@software-factory/events';
-import { lockAppends, nextWorkItem } from '@software-factory/store';
+import { nextWorkItem } from '@software-factory/store';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { ATTACK_RULES, ATTACK_TITLE, attackAvailable, attackLimitMs } from '../../../../policy/attacks.ts';
 import { MARTINS_ROLES } from '../../../../policy/store-grants.ts';
-import { type AdminStore, adminEvent, Refused } from './store.ts';
+import { type AdminStore, adminEvent, Refused, type Session } from './store.ts';
 
 /** What a launch sends: nothing, as the attack is in its path. */
 export const LAUNCH = z.strictObject({});
@@ -62,6 +62,7 @@ export async function lastLaunch(tx: TransactionSql): Promise<LastLaunch | undef
  */
 export async function launchAttack(
   store: AdminStore,
+  session: Session,
   attack: string,
   available: (attack: Attack) => boolean = attackAvailable,
 ): Promise<Launched> {
@@ -70,10 +71,10 @@ export async function launchAttack(
   }
   if (!available(attack)) throw new Refused('attack', 403, 'This attack is not available yet.');
   const { workItem } = await store.record(
+    session,
     async (tx) => {
-      await lockAppends(tx);
       // One at a time, so no attack meets another's refusals, and for no longer than the last one's limit, so a harness
-      // that is down blocks nothing for long. Asked after the lock, so two launches at once cannot both pass.
+      // that is down blocks nothing for long. Asked under `record`'s lock, so two launches at once cannot both pass.
       const last = await lastLaunch(tx);
       if (last && !last.finished && last.ageMs < attackLimitMs(last.attack)) {
         const minutes = Math.ceil((attackLimitMs(last.attack) - last.ageMs) / 60_000);

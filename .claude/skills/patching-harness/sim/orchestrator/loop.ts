@@ -61,13 +61,14 @@ export class LoopError extends Error {
 }
 
 /**
- * The most acts one `run` takes before it is stopped as a loop that schedules itself at no distance: a day of the worker
- * at its 60 s poll is under 1,500, and a scenario runs days, not years.
+ * The most acts one `run` takes, by default, before it is stopped as a loop that schedules itself at no distance: a day
+ * of the worker at its 60 s poll is under 1,500, and a scenario runs days, not years.
  */
 const MAX_STEPS = 200_000;
 
 export class EventLoop {
   readonly clock: VirtualClock;
+  readonly #maxSteps: number;
   readonly #queue: Entry[] = [];
   readonly #inFlight = new Map<number, { name: string; work: Promise<unknown> }>();
   /**
@@ -90,8 +91,9 @@ export class EventLoop {
   /** What is told each time the clock moves, and waited for before anything runs at the new time. */
   readonly #moves: ((at: number) => Promise<void>)[] = [];
 
-  constructor(clock: VirtualClock) {
+  constructor(clock: VirtualClock, maxSteps = MAX_STEPS) {
     this.clock = clock;
+    this.#maxSteps = maxSteps;
   }
 
   /** Runs `act` at virtual time `at`, or now if that has passed. */
@@ -361,9 +363,9 @@ export class EventLoop {
     await this.idle();
     this.#throwFailure();
     while (!(await until())) {
-      if (steps >= MAX_STEPS)
+      if (steps >= this.#maxSteps)
         throw new Error(
-          `the simulation ran ${MAX_STEPS} acts without reaching its end: the last were ${this.ran
+          `the simulation ran ${this.#maxSteps} acts without reaching its end: the last were ${this.ran
             .slice(-5)
             .map((r) => r.name)
             .join(', ')}`,

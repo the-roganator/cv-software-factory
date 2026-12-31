@@ -57,6 +57,12 @@ Every route it answers is in [`policy/access.ts`](../../policy/access.ts), and i
 
 A write's four checks, in order: `Origin` exactly the console's origin in configuration, never one made from the request's `Host`; a live session; the session's token in `X-CSRF-Token`; and, for an action the table marks, the passkey given again within `STEP_UP.minutes`. Every write is a `POST` with a JSON body, which no form can send. An action added later plugs in the same way: a route on its entry, and a handler; the guard comes from the table.
 
+**His session is asked again as a write is taken,** whatever the write, and one that ended meanwhile (signed out, its hour over, its passkey revoked) is refused (401, `session`), having changed nothing: he signs in and tries again, to stop the line too. A write that needs no passkey would otherwise outlive the session that asked for it.
+
+- **In the store,** each write takes the lock every append takes before anything else, and is asked then (`AdminStore.record`, which takes the session it is made in). Signing out and revoking take that lock too, so none ends a session between the question and the write. `make enrol REVOKE_OTHERS=1` takes it first as well, so neither holds a row the other waits for.
+- **In Kubernetes,** a control of the canary and a move of a flag take no lock: each is asked just before its first patch or its write, once everything it is judged from is read, and again each time it is judged afresh. What follows from a write already made is finished: the resume after a control's first patch, and the abort after a stop.
+- **But signing out,** which a session that has ended has done already: it answers 200 and records nothing.
+
 ## Signing in
 
 - **Passkeys,** user verification required, with the origin and the relying party from configuration. Signing in names no passkey, so nobody without a session learns a passkey's id; enrolling makes a resident one. Attestation is not asked for: the code, not the authenticator's maker, is what proves Martin.
@@ -182,7 +188,6 @@ flagd's readiness follows its first read of `flags`, not its watch: a watch brok
 
 - **Within policy, or refused whole** (422), having changed nothing: a model the agent may not use on the profile, more effort than its most, an effort for a local model (LM Studio sets that), or a cap that is not a figure above nothing and at most its ceiling. The check is `policy/settings.ts`'s, the same the [gateway](LLM-GATEWAY.md#settings) and the [line](ORCHESTRATOR.md#settings) make as they read the settings, so what is refused here would have no effect there either.
 - **The passkey again to raise.** The access table's `settings.save` is each of `agent.raise`, `agent.lower`, `caps.raise` and `caps.lower` that the save does, against the settings in force as it is taken: a dearer model, by the gateway's prices, which put a local model below every Claude one, or more effort, or a higher cap, needs the passkey given within five minutes, asked after the lock; a save that only lowers does not. One save that raises one thing and lowers another asks.
-- **His session, asked again after the lock,** whatever the save does: one whose session ended, or whose passkey was revoked, while it waited is refused (401, `session`), having changed nothing.
 - **One event a save,** `settings.changed`: every setting as it now stands, and each field the save changed with its value before and after. A save that changes nothing records nothing. Saves are taken one at a time.
 - **Raising a work item's cap answers a `spend` hold** it clears: a hold still open (not answered, closed or reopened since) whose spend, recorded on the hold, is under the new cap. The save takes the lock every append takes, and the line appends a spend hold under it only while the cap in force still holds the work item, so a hold and a raise never cross. Each gets a `hold.answered` approving it, in the same transaction as the settings, saying the cap was raised, and the line carries on with it. Raising the day's or the month's cap answers nothing: the gateway clears its own `spend.capped` once spend is under the new cap, within a minute.
 

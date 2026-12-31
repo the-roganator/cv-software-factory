@@ -26,7 +26,7 @@ import {
   WORDED_ANSWERS,
   WORDS_LEAVE_HELD,
 } from '@software-factory/events';
-import { fromMartin, LINE_ROLE, lockAppends, openedAsImprovement } from '@software-factory/store';
+import { fromMartin, LINE_ROLE, openedAsImprovement } from '@software-factory/store';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { ACCESS, GUARDRAIL_HOLDS } from '../../../../policy/access.ts';
@@ -256,9 +256,9 @@ export async function answerHold(
 ): Promise<Answered> {
   const shared = given.share === true;
   const { report } = await store.record(
+    session,
     async (tx) => {
-      // One answer at a time, and none between a hold the line or triage appends and the next.
-      await lockAppends(tx);
+      // Under `record`'s lock: one answer at a time, and none between a hold the line or triage appends and the next.
       const { open, respecified } = await openHold(tx, workItem);
       if (respecified.has(given.hold)) {
         // The card showed a spec the planner has since written again: an answer to it would answer nothing.

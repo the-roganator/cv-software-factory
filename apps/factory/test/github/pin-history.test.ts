@@ -16,7 +16,6 @@ import { lockedVersions } from '../../../runner/src/pins.ts';
 import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
 import type { Moves, ReadMove, ReadWaiting } from '../../src/github/scanning.ts';
-import { copiesOf } from '../../src/vulnerabilities/marks.ts';
 import { MARTIN, REQUIRED, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
 
@@ -54,10 +53,6 @@ type Place = keyof typeof PLACES;
 const LOCK = PLACES.lock.file;
 /** The package's mark, the same on every scan. */
 const LOCK_MARK = '3f9a1c0b7e2d';
-
-/** Its copies' marks, as the scan's state gives them. */
-const copies = (from: string, to: string) =>
-  copiesOf(Buffer.alloc(32, 7), FACTORY, { package: 'lock', from, to: `version ${to}`, pins: [] });
 
 /** Where a text writes a pin's version: after a chart's name, or the package's own. */
 const written = (name: string) =>
@@ -192,7 +187,6 @@ class World {
             lockfile: true,
             lane: 'worker',
             mark: LOCK_MARK,
-            copies: copies(from, to),
             withheld: { package: 'lock', from, to: `version ${to}`, pins: [{ file: LOCK, line: 3 }] },
           }),
         ];

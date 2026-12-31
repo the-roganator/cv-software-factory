@@ -39,7 +39,6 @@
 /apps/factory/src/vulnerabilities/deadlines.ts  @mrogan
 /apps/factory/src/vulnerabilities/fixes.ts      @mrogan
 /apps/factory/src/vulnerabilities/zip.ts        @mrogan
-/apps/factory/src/vulnerabilities/marks.ts      @mrogan
 /apps/factory/src/vulnerabilities/memo.ts       @mrogan
 /apps/factory/src/vulnerabilities/moves.ts      @mrogan
 /apps/factory/src/vulnerabilities/read-moves.ts @mrogan

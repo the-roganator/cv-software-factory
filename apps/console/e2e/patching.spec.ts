@@ -327,6 +327,42 @@ test('Martin’s linked counts still say the unrated, which have no column and s
   await expect(panel(page).locator('.pm-total').nth(1).getByRole('link')).toHaveCount(3);
 });
 
+test('a row with no versions to say keeps every other cell under its header', async ({ page }) => {
+  const day = SAMPLES.findLast((e) => e.type === 'patching.read');
+  if (!day) throw new Error('the samples have no patching.read');
+  const sent = day.payload as { repositories: { waiting: unknown[] }[] };
+  // The same day, with a lockfile's pin inside its wait, which the scan names by its files alone.
+  const name = 'a package in `pnpm-lock.yaml`';
+  const wait = {
+    name,
+    pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+    from: '',
+    lockfile: true,
+    why: 'content',
+    until: new Date(END + 86_400_000).toISOString(),
+    clears: { critical: 0, high: 0, medium: 3, low: 0, unknown: 0 },
+  };
+  const payload = {
+    ...sent,
+    repositories: sent.repositories.map((r, i) => (i === 0 ? { ...r, waiting: [...r.waiting, wait] } : r)),
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await adminService(page, 'martin', [after(1, day, payload)]);
+  await page.goto(consoleUrl({ at: END + 60_000 }));
+  await ready(page);
+  await summary(page).getByRole('button', { name: 'All 23 moves' }).click();
+  const [bare, whole] = [row(page, name), row(page, 'example/cache')];
+  await expect(bare.locator('.ft')).toHaveCount(0);
+  await expect(whole.locator('.ft')).toHaveCount(1);
+  const lefts = (of: typeof bare) =>
+    of.evaluate((button) =>
+      ['.clr', '.due', '.route', '.chev'].map((cell) =>
+        Math.round(button.querySelector(cell)?.getBoundingClientRect().left ?? -1),
+      ),
+    );
+  expect(await lefts(bare)).toEqual(await lefts(whole));
+});
+
 test('an event Patching does not read renders nothing in its summary or sheet, and a new day renders each once', async ({
   page,
 }) => {

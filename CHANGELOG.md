@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.20.1](https://github.com/the-roganator/cv-software-factory/compare/v0.20.0...v0.20.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **admin:** refuse every write whose session ended before it was taken ([#1580](https://github.com/the-roganator/cv-software-factory/issues/1580)) ([872523f](https://github.com/the-roganator/cv-software-factory/commit/872523f12fc374e0c9c0d4e964b43e8202e1f272))
+* **console:** keep Patching's columns in a row with no versions ([#1593](https://github.com/the-roganator/cv-software-factory/issues/1593)) ([7b1c1e1](https://github.com/the-roganator/cv-software-factory/commit/7b1c1e1277b0a3e63d91683da5a293428929c9fd))
+* **console:** let make e2e run beside make check's first console build ([#1577](https://github.com/the-roganator/cv-software-factory/issues/1577)) ([dd41798](https://github.com/the-roganator/cv-software-factory/commit/dd41798c8c77e4e3de4bcc96cc73397de9e8d3ad))
+* **console:** name a lockfile's waiting row as its other rows are ([#1596](https://github.com/the-roganator/cv-software-factory/issues/1596)) ([e5695f7](https://github.com/the-roganator/cv-software-factory/commit/e5695f7a1ee56cf952383846c424d78c598fa3ea))
+* **console:** name a lockfile's waiting row as its other rows are ([#1596](https://github.com/the-roganator/cv-software-factory/issues/1596)) ([f73303c](https://github.com/the-roganator/cv-software-factory/commit/f73303c76c661256665a7e21834c94b89f83044a))
+* **egress:** retry timed-out checks, and prove the line's, console's and migrations' fences ([#1585](https://github.com/the-roganator/cv-software-factory/issues/1585)) ([a275cde](https://github.com/the-roganator/cv-software-factory/commit/a275cde741f6e365185968493837080cee0fc625))
+* **patching:** know a stopped lockfile move by the versions it changes ([#1584](https://github.com/the-roganator/cv-software-factory/issues/1584)) ([498c4b1](https://github.com/the-roganator/cv-software-factory/commit/498c4b1cc21d6c30df840d60e9c629adbdb23503))
+
 ## [0.20.0](https://github.com/the-roganator/cv-software-factory/compare/v0.19.0...v0.20.0) (2026-12-30)
 
 

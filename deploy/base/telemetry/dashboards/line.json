@@ -943,7 +943,7 @@
       "id": 18,
       "type": "bargauge",
       "title": "Refusals and provider errors",
-      "description": "Calls refused in the range at a spend cap, by cap, and errors a provider answered with, by status. Good is none.",
+      "description": "Calls refused in the range at a spend cap, by cap, and a model provider’s errors, by the status it answered or what happened instead. Good is none.",
       "gridPos": { "x": 19, "y": 26, "w": 5, "h": 7 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [

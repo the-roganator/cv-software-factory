@@ -51,7 +51,7 @@ export { trivyPin };
 
 const run = promisify(execFile);
 
-/** Where Trivy's databases are pulled from: GHCR, as the plan has it, not Trivy's default mirror. */
+/** Where Trivy's databases are pulled from: GHCR, not Trivy's default mirror. */
 const DB_REPOSITORY = 'ghcr.io/aquasecurity/trivy-db:2';
 const JAVA_DB_REPOSITORY = 'ghcr.io/aquasecurity/trivy-java-db:1';
 /** The oldest the advisory database may be when the scan starts. */

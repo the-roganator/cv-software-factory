@@ -56,9 +56,9 @@ export const tokens = meter.createCounter('gateway.tokens', {
 /**
  * A provider that answered with an error, or not at all: `status` is the HTTP status it answered (`429`, `529`, a
  * refusal for spent credit's `400`), or what happened instead: `network` (it could not be reached), `timeout`,
- * `malformed` (it answered with something other than an answer), or `broken` (a stream that reported an error or
- * broke off). Each failed attempt counts, TypeSafe's retried ones included. A runner that goes away is not the
- * provider's error, nor a cassette that no longer reads, and neither is counted.
+ * `malformed` (it answered with something other than an answer), or `broken` (an answer that broke off, streamed or
+ * read whole, or a stream that reported an error). Each failed attempt counts, TypeSafe's retried ones included. A
+ * runner that goes away is not the provider's error, nor a cassette that no longer reads, and neither is counted.
  */
 export const providerErrors = meter.createCounter('gateway.provider.errors', {
   description: 'Errors from a model provider, by agent, provider, model and status',

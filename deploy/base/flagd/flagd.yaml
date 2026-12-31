@@ -5,8 +5,8 @@
 # flagd lists and watches `featureflags` with a field selector on `metadata.name`, so `flags` alone, which Kubernetes
 # authorizes against a Role's names: so its Role grants get, list and watch on `flags` alone, by name, and writes
 # nothing. No test here sees flagd's selector: a flagd whose watch dropped it would start on its `get`, and be ready,
-# but be refused its list and watch, and follow no change to `flags`. So a new flagd is tried on the cluster before it
-# merges, until it follows a staged change.
+# but be refused its list and watch, and follow no change to `flags`. The admin service catches that once a flag is
+# next staged, as the app's pods do not come to hold the new revision (docs/COMPONENTS/FEATURE-FLAGS.md#readiness).
 apiVersion: v1
 kind: ServiceAccount
 metadata:

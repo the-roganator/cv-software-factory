@@ -91,8 +91,22 @@
   margin-bottom: -8px;
 }
 .pm-head .clr-head,
+.pm .clr,
 .pm-total .clr {
   grid-column: 4;
+}
+/* Each cell names its column: a row with no versions to say has no cell for them, and the rest keep their places. */
+.pm .ft {
+  grid-column: 3;
+}
+.pm .due {
+  grid-column: 5;
+}
+.pm .route {
+  grid-column: 6;
+}
+.pm .chev {
+  grid-column: 7;
 }
 .pm-total {
   margin: -4px 0 0;

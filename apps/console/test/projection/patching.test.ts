@@ -2,7 +2,7 @@ import { asksNothing, type PayloadOf, PIN_REFUSALS, type PublicEvent } from '@so
 import { publicView } from '@software-factory/events/public';
 import { describe, expect, it } from 'vitest';
 import { own } from '../../e2e/full.ts';
-import { patchingDay } from '../../web/src/projection/patch-needs.ts';
+import { patchingDay, waitingRows } from '../../web/src/projection/patch-needs.ts';
 import {
   byDeadline,
   dayView,
@@ -448,6 +448,16 @@ describe('a pin that waits', () => {
     expect(only(held({})).row).toMatchObject({ source: { cluster: false } });
     const open = pin({ rule: 'move', moves: carried('k3s') });
     expect(only(held(k3s, [open])).row).toMatchObject({ group: 'hand', state: { kind: 'waits', why: 'cluster' } });
+  });
+
+  it('is not named where it is a lockfile’s, whose name is the scan’s for its log: the line says whose lockfile', () => {
+    const lockfile = { name: 'a package in `pnpm-lock.yaml`', from: '', to: undefined, lockfile: true } as const;
+    const { row, view } = only(held(lockfile));
+    expect(row).toMatchObject({ waits: false, state: { kind: 'day' }, name: undefined });
+    expect(view.waitDay).toEqual({ count: 1, name: 'a package in the factory’s lockfile' });
+    // One no release is better than waits on Martin, and Needs you's card calls it the same.
+    const stuck = held({ ...lockfile, why: 'no-better' });
+    expect(waitingRows(stuck)).toMatchObject([{ group: 'stuck', name: undefined, lockfile: true }]);
   });
 
   it('says a major clears the rest where it leaves anything', () => {

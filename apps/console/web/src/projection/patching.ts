@@ -16,6 +16,7 @@ import {
   GROUP_OF,
   heldWith,
   isSensesDay,
+  lockfileWords,
   namedDay,
   PATCH_GROUPS,
   type PatchGroup,
@@ -121,7 +122,7 @@ export interface PatchingRow {
   pull: Pull | undefined;
   /** Whether it would queue but the line is stopped. */
   stopped: boolean;
-  /** What moves, as the event names it; undefined for a lockfile's package the public view withholds. */
+  /** What moves, as the event names it; undefined for a lockfile's package the event does not give. */
   name: string | undefined;
   /** Where its pin is, or where it runs. */
   where: { file: string; line: number } | { namespace: string; pod: string } | undefined;
@@ -324,7 +325,7 @@ function moveRow(r: Repository, move: ScanMove, standing: Standing, key: string)
   };
 }
 
-/** A pin that waits: its wait, or no release better than it. Never a lockfile's. */
+/** A pin that waits: its wait, or no release better than it. A lockfile's, which only Martin is sent, has no name. */
 function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: string): PatchingRow {
   const state = stateOf(standing);
   const waits = state.kind === 'waits';
@@ -344,7 +345,7 @@ function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: st
     group: waits ? state.group : undefined,
     pull: standing.pull,
     stopped: standing.place === 'moves' && standing.stopped,
-    name: waiting.name,
+    name: waiting.lockfile ? undefined : waiting.name,
     where: waiting.pins[0],
     from,
     to,
@@ -718,7 +719,10 @@ export function dayView(last: Day, at: number, earlier: readonly Earlier[] = [],
       judged: r.judged === null ? undefined : Date.parse(r.judged),
       run: runPage(r).url,
     })),
-    waitDay: { count: days.length, name: days.length === 1 ? days[0]?.name : undefined },
+    waitDay: {
+      count: days.length,
+      name: days.length === 1 ? (days[0]?.name ?? lockfileWords(days[0]?.repository)) : undefined,
+    },
     nothing:
       rows.length > 0
         ? undefined

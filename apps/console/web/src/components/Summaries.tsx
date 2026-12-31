@@ -10,6 +10,7 @@
 import { memo, type ReactNode } from 'react';
 import { ago, clock, plural, when } from '../format.ts';
 import type { GuardrailsView, View } from '../projection/index.ts';
+import { lockfileWords } from '../projection/patch-needs.ts';
 import {
   APP_REPOSITORY,
   dueSoon,
@@ -48,9 +49,8 @@ function Line({ glyph, tone, children }: { glyph: GlyphName; tone?: string | und
   );
 }
 
-/** A move's name as the summary says it: a lockfile's package the public view withholds is the file's. */
-const nameOf = (row: PatchingRow) =>
-  row.name ?? `a package in ${row.repository === APP_REPOSITORY ? 'the app’s' : 'the factory’s'} lockfile`;
+/** A move's name as the summary says it: a lockfile's package the event does not give is the file's. */
+const nameOf = (row: PatchingRow) => row.name ?? lockfileWords(row.repository);
 
 /** When the next deadline is: "in 21 h", or "3 h ago" for one already past. */
 const nextWords = (deadline: number, t: number) => {

@@ -24,25 +24,29 @@ export const targetMark = (target: string) => encodeURIComponent(target);
 export const NOT_WRITABLE = "is not a version or digest a pin's line writes";
 /** The mark that says which edits a pull request's branch was committed with: a change of them commits again. */
 export const EDITS_MARK = /<!-- factory: pin-edits ([0-9a-f]{64}) -->/;
-export const editsHash = (edits: readonly PinEdit[]) =>
-  createHash('sha256').update(JSON.stringify(edits)).digest('hex');
+const digest = (said: unknown) => createHash('sha256').update(JSON.stringify(said)).digest('hex');
+export const editsHash = (edits: readonly PinEdit[]) => digest(edits);
 
 /**
  * The mark that names each move a pull request makes, by a digest of the move's name, what it moves from and what it
- * moves to (`madeMark`): so one put back on `main` since a merged pull request made it, or that Martin closed, is known
- * again, whatever else has changed in its files.
+ * moves to: so one put back on `main` since a merged pull request made it, or that Martin closed, is known again,
+ * whatever else has changed in its files.
  */
 export const MADE_MARK = /<!-- factory: pin-made ([0-9a-f]{64}(?:,[0-9a-f]{64})*) -->/;
-const madeMark = (name: string, from: string | readonly string[], to: string | readonly string[]) =>
-  createHash('sha256')
-    .update(JSON.stringify([name, from, to]))
-    .digest('hex');
+
+/**
+ * A made move by the versions it takes out and brings in, which `main` changing another copy of the package leaves the
+ * same. One that brings in none, its target there already, is by every version: what it takes out names no target.
+ */
+function stepMark({ name, before, after }: MadeGroup['steps'][number]): string {
+  const [takes, brings] = [before.filter((v) => !after.includes(v)), after.filter((v) => !before.includes(v))];
+  return digest(brings.length ? [name, takes, brings] : [name, before, after]);
+}
 
 /** Each move a pull request makes, as `MADE_MARK` names it, with its place in the day. */
 export function madeOf(carried: readonly Carried[], written?: Written): { mark: string; move: number }[] {
-  if (written)
-    return written.made.steps.map((step) => ({ mark: madeMark(step.name, step.before, step.after), move: step.move }));
-  return carried.map(({ move }) => ({ mark: madeMark(move.name, move.from, move.to), move: move.index }));
+  if (written) return written.made.steps.map((step) => ({ mark: stepMark(step), move: step.move }));
+  return carried.map(({ move }) => ({ mark: digest([move.name, move.from, move.to]), move: move.index }));
 }
 
 const madeLine = (made: readonly { mark: string }[]) =>
@@ -474,15 +478,11 @@ export interface Written {
 
 /** The mark of a pull request whose files the pin step wrote: their paths and a digest of each. */
 export const writtenHash = (files: readonly { path: string; text: string }[]) =>
-  createHash('sha256')
-    .update(
-      JSON.stringify(
-        [...files]
-          .sort((a, b) => (a.path < b.path ? -1 : 1))
-          .map((f) => [f.path, createHash('sha256').update(f.text).digest('hex')]),
-      ),
-    )
-    .digest('hex');
+  digest(
+    [...files]
+      .sort((a, b) => (a.path < b.path ? -1 : 1))
+      .map((f) => [f.path, createHash('sha256').update(f.text).digest('hex')]),
+  );
 
 /** A name as the diff writes it: no backtick, no line break. */
 const plain = (text: string) => text.replace(/[`\r\n]/g, '');

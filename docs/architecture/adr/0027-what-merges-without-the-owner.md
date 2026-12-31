@@ -85,6 +85,7 @@ Two rulesets beside `main`'s back these up in each repository. By `branches`, on
 6. **The worker's own packages are held only by the wait.** Neither of the gate's jobs imports a package (`scripts/imports.test.ts`); the worker, which holds the App's key, has the wait and pnpm's guards and nothing more.
 7. **The factory has no canary and no automatic rollback.** A move that passes its checks is live. What bounds it: the required checks, and the owner's revert, which the worker honours.
 8. **A dequeue holds one head.** When the pin watch next writes the pull request, the new head is queued. Asking for changes, or closing, is the lasting stop, and the worker's comment on the dequeue says so.
+9. **A close or a revert can miss a package the lockfile holds at several versions.** The worker knows the move by the versions it takes out and brings in, so it can make one again when another copy is at the version it moves to, or when it moved two copies and one has since gone or moved by itself. What bounds it: few packages have several versions, and what merges is still only the scan's move, made by the gate, with its checks passed.
 
 ## Consequences
 

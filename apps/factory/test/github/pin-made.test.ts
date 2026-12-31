@@ -1265,6 +1265,101 @@ describe('a move the pin step made, whose merge was undone on main', () => {
   });
 });
 
+describe('Martin’s stops on a package the lockfile has at several versions', () => {
+  /** The package's versions before a move and after it. */
+  type Step = [before: string[], after: string[]];
+  const lockOf = (versions: string[]) =>
+    ["lockfileVersion: '9.0'", '', 'packages:', '', ...versions.map((v) => `  semver@${v}: {}`), ''].join('\n');
+
+  /** Whether the second move is made, once Martin closed the first, or merged it and `main` came to where the second starts. */
+  async function madeAfter(stop: 'closes' | 'merges', first: Step, then: Step) {
+    const repo = new FakeRepo({ ...files(), 'pnpm-lock.yaml': lockOf(first[0]) });
+    let [before, after] = first;
+    let scanned = repo.main;
+    const w = harness(repo, () => {
+      const changed = [{ path: 'pnpm-lock.yaml', text: lockOf(after) }];
+      const steps: MadeGroup['steps'] = [{ move: 1, ecosystem: 'npm', name: 'semver', before, after }];
+      const moves = [npm(1, 'semver', before.join(', '), after.join(', '), 5)];
+      return made(scanned, moves, [lockGroup({ moves: [1], changed, steps })]);
+    });
+    await w.pass();
+    const [pull] = openPins(repo);
+    if (!pull) throw new Error('The watch opened no pull request.');
+    if (stop === 'closes') repo.close(pull.number);
+    else {
+      const sha = repo.push({ 'pnpm-lock.yaml': lockOf(after) });
+      Object.assign(pull, { state: 'closed', merged_at: '2026-11-11T09:00:00Z', merge_commit_sha: sha });
+    }
+    [before, after] = then;
+    scanned = repo.push({ 'pnpm-lock.yaml': lockOf(before) });
+    await w.pass();
+    return openPins(repo).length === 1;
+  }
+
+  const MOVE: Step = [
+    ['5.7.2', '7.8.5'],
+    ['5.7.2', '7.8.6'],
+  ];
+  it.each<[string, Step, Step]>([
+    [
+      'another copy moves',
+      MOVE,
+      [
+        ['5.7.3', '7.8.5'],
+        ['5.7.3', '7.8.6'],
+      ],
+    ],
+    ['another copy goes', MOVE, [['7.8.5'], ['7.8.6']]],
+    [
+      'a later copy comes on its line',
+      MOVE,
+      [
+        ['5.7.2', '7.8.5', '7.9.0'],
+        ['5.7.2', '7.8.6', '7.9.0'],
+      ],
+    ],
+    [
+      'another copy comes, where it left the old one in place',
+      [['3.1.2'], ['3.1.2', '3.2.0']],
+      [
+        ['2.0.0', '3.1.2'],
+        ['2.0.0', '3.1.2', '3.2.0'],
+      ],
+    ],
+  ])('leaves a move he closed or reverted unmade when %s', async (_, first, then) => {
+    expect(await madeAfter('closes', first, then)).toBe(false);
+    expect(await madeAfter('merges', first, then)).toBe(false);
+  });
+
+  it.each<[string, Step, Step]>([
+    [
+      'has a later target',
+      MOVE,
+      [
+        ['5.7.2', '7.8.5'],
+        ['5.7.2', '7.8.7'],
+      ],
+    ],
+    [
+      'takes one copy more',
+      MOVE,
+      [
+        ['5.7.2', '7.8.5'],
+        ['5.7.3', '7.8.6'],
+      ],
+    ],
+    ['has a later target that another copy is at', [['7.8.5', '7.8.6'], ['7.8.6']], [['7.8.5', '7.8.7'], ['7.8.7']]],
+  ])('makes a move he closed or reverted once it %s', async (_, first, then) => {
+    expect(await madeAfter('closes', first, then)).toBe(true);
+    expect(await madeAfter('merges', first, then)).toBe(true);
+  });
+
+  it('makes the fix of a copy that a merge left behind', async () => {
+    const left: Step = [['3.1.2'], ['3.1.2', '3.2.0']];
+    expect(await madeAfter('merges', left, [['3.1.2', '3.2.0'], ['3.2.0']])).toBe(true);
+  });
+});
+
 describe('the mark that names a pull request’s run and moves', () => {
   it('reads back what it wrote, its names sorted and once each', () => {
     const body = `Moves.\n\n${namedMark(4021, ['vite', '@scope/pkg', 'vite'])}\n`;

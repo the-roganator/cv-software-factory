@@ -237,7 +237,7 @@ gateway-key:
 		if [ -n "$$key" ]; then \
 			printf %s "$$key" | $(KUBECTL) -n factory create secret generic typesafe --from-file=api-key=/dev/stdin --dry-run=client -o yaml | \
 				$(apply-secret) >/dev/null && echo "  The gateway has the TypeSafe key, so it records what Jev answers."; \
-		else echo "  No TypeSafe key (TYPESAFE_API_KEY, or the Keychain's typesafe-api-key): the gateway replays cassettes only."; fi
+		else echo "  No TypeSafe key (TYPESAFE_API_KEY, or the Keychain's typesafe-api-key): the gateway only replays judgements, unless the cluster has a key already."; fi
 	@key="$${ANTHROPIC_API_KEY:-$$(security find-generic-password -s anthropic-api-key -w 2>/dev/null)}"; \
 		if [ -n "$$key" ]; then \
 			printf %s "$$key" | $(KUBECTL) -n factory create secret generic anthropic --from-file=api-key=/dev/stdin --dry-run=client -o yaml | \

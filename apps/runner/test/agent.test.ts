@@ -67,9 +67,16 @@ async function run(
 
 const bash = (command: string): Turn => ({ tool: 'Bash', input: { command, description: command } });
 
-describe('a runner’s agent', () => {
+/**
+ * What a test that starts the agent is given. Claude Code can take seconds to exit once it has given its result: the SDK
+ * allows it two before it asks it to end, and the runner then waits up to `SETTLE_MS`, so a sound run can pass vitest's
+ * five.
+ */
+const AGENT_TEST_MS = 30_000;
+
+describe('a runner’s agent', { timeout: AGENT_TEST_MS }, () => {
   // macOS checks an executable it has not run before, so after a fresh install the Claude Code binary's first start
-  // takes seconds, more under load. It is started once here, with a minute for that, so no test's five seconds pay it.
+  // takes seconds, more under load. It is started once here, with a minute for that, so no test's time pays it.
   beforeAll(async () => {
     await run([{ text: 'Ready.' }]);
     model?.close();
@@ -207,7 +214,7 @@ describe('a runner’s agent', () => {
     expect(ended).toMatchObject({ subtype: 'success', turns: 3 });
     const child = Number(readFileSync(pidFile, 'utf-8'));
     expect(() => process.kill(child, 0)).toThrow();
-  }, 30_000);
+  });
 
   it('ends with its result when a child of its tools will not end when asked', async () => {
     const work = volume();
@@ -227,7 +234,7 @@ describe('a runner’s agent', () => {
     expect(handback).toMatchObject({ ending: 'finished', note: 'Started the install.' });
     const child = Number(readFileSync(pidFile, 'utf-8'));
     expect(() => process.kill(child, 0)).toThrow();
-  }, 30_000);
+  });
 
   it('stops at its turn limit, and says so', async () => {
     const handback = await run([bash('echo still thinking')], { maxTurns: 2, repeat: true });
@@ -351,7 +358,7 @@ describe('a step’s result files', () => {
   });
 });
 
-describe('a runner’s skills', () => {
+describe('a runner’s skills', { timeout: AGENT_TEST_MS }, () => {
   /** What the model was offered on the step's last call: its tools, and the skills its context lists. */
   function offered() {
     const call = model?.requests.filter((r) => r.path.startsWith('/v1/messages')).at(-1)?.body as {

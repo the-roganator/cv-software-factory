@@ -108,6 +108,8 @@ export interface EgressCheck {
   got: string;
   result: string;
   tag?: string;
+  /** What each earlier try got, of a check tried again. */
+  earlier?: string[];
 }
 
 export interface EgressRecord {
@@ -118,18 +120,19 @@ export interface EgressRecord {
 
 const checkLine = (c: EgressCheck) =>
   `${c.result === 'ok' ? 'ok  ' : 'FAIL'}  ${c.check} (from ${c.from}, to ${c.address}): ${c.got}${
-    c.result === 'ok' ? '' : `, wanted ${c.wanted}`
-  }`;
+    c.earlier?.length ? ` (try ${c.earlier.length + 1}; before it, ${c.earlier.join(', then ')})` : ''
+  }${c.result === 'ok' ? '' : `, wanted ${c.wanted}`}`;
 
 /**
  * egress.sh's record judged, or its checks with a tag: every check as wanted. The failures first, then how many held,
- * then, with a tag, each that did.
+ * then each that did: with a tag, all of them, and without, those that took more than one try.
  */
 export function judgeEgress(record: EgressRecord, tag?: string): Judged {
   const checks = (record.checks ?? []).filter((c) => tag === undefined || c.tag === tag);
   const failed = checks.filter((c) => c.result !== 'ok');
   const lines = [...failed.map(checkLine), `${checks.length - failed.length} of ${checks.length} checks as wanted`];
-  if (tag !== undefined) lines.push(...checks.filter((c) => c.result === 'ok').map(checkLine));
+  const shown = checks.filter((c) => c.result === 'ok' && (tag !== undefined || c.earlier?.length));
+  lines.push(...shown.map(checkLine));
   const held = checks.length > 0 && failed.length === 0 && (tag !== undefined || record.held === true);
   if (!checks.length) lines.push(`✗ no check${tag ? ` tagged ${tag}` : ''} in the record`);
   return { held, lines };

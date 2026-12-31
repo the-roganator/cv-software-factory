@@ -24,10 +24,10 @@ browser_image=$(kubectl --context "$context" get clusteranalysistemplate website
   -o jsonpath='{.spec.metrics[?(@.name=="journeys")].provider.job.spec.template.spec.containers[0].image}')
 runners=(kubectl --context "$context" -n runners)
 
-# The workers whose own checks run from a probe pod made from their Deployment (start_probe), as
+# The workers, and the console, whose own checks run from a probe pod made from their Deployment (start_probe), as
 # <namespace>/<deployment>.
 workers=(factory/gateway factory/github factory/triage factory/intake factory/logs factory/line factory/traffic
-  factory/probes factory/crawler factory/admin factory/red-team factory/patching scoreboard/scoreboard)
+  factory/probes factory/crawler factory/admin factory/red-team factory/patching factory/console scoreboard/scoreboard)
 
 # What Prometheus's server scrapes beyond `telemetry`, behind fences that let in its server alone.
 scraped=(kyverno/kyverno-admission-controller kyverno/kyverno-reports-controller argo-rollouts/argo-rollouts
@@ -44,6 +44,11 @@ for deployment in "${workers[@]}" telemetry/query "${scraped[@]}"; do
     exit 1
   fi
 done
+# The migrations are a Job, a hook Argo CD deletes and makes again at each sync.
+if ! kubectl --context "$context" -n factory wait job/migrate --for=condition=Complete --timeout=3m >/dev/null; then
+  echo "factory/migrate has not completed: run this again when it has." >&2
+  exit 1
+fi
 # Alertmanager, whose fence the checks of who reaches it prove, is a StatefulSet.
 if ! kubectl --context "$context" -n telemetry rollout status statefulset/prometheus-alertmanager --timeout=3m >/dev/null
 then
@@ -58,7 +63,7 @@ fi
 cleanup() {
   rm -f "${exec_errors:-}" "${checks:-}"
   # Each delete goes on whether the one before failed, so no probe pod is left behind.
-  "${kubectl[@]}" delete pod "$pod" egress-postgres-exporter --ignore-not-found --wait=false >/dev/null || true
+  "${kubectl[@]}" delete pod "$pod" egress-postgres-exporter egress-migrate --ignore-not-found --wait=false >/dev/null || true
   "${runners[@]}" delete pod egress-agent egress-prepare --ignore-not-found --wait=false >/dev/null || true
   kubectl --context "$context" -n website delete pod egress-journeys egress-app egress-stranger --ignore-not-found \
     --wait=false >/dev/null || true
@@ -83,7 +88,8 @@ checks=$(mktemp)
 # it names that host over plain HTTP, as a visitor's browser does to Traefik; `fetch` will not send a Host header. A
 # tcp:// address is only connected to, for a server that does not speak HTTP, such as Postgres.
 # Only a connection refused, reset, unreachable or never answered is "blocked", as a policy blocks it: any other
-# failure, such as a name that does not resolve, proves nothing about the fence.
+# failure, such as a name that does not resolve, proves nothing about the fence. Nor does "no answer", a request that
+# ran out of its 6 s, which may have gone in looking up the name: a check that must be blocked fails on it.
 try='process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const blocks = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "TimeoutError"];
 const names = ["ENOTFOUND", "EAI_AGAIN"];
@@ -113,6 +119,7 @@ const get = tcp
 get.then(
   (r) => console.log(r.tcp ? "reached, TCP" : "reached, HTTP " + r.status),
   (e) => {
+    if (e instanceof DOMException && e.name === "TimeoutError") return console.log("no answer: " + e.name);
     const code = e.cause?.code ?? e.code ?? e.name;
     console.log((blocks.includes(code) ? "blocked: " : names.includes(code) ? "no name: " : "failed: ") + code);
   })'
@@ -160,14 +167,20 @@ EOF
 # worker or hand it the worker's things: the init containers, the volumes, the environment, and every container but
 # the first, which a network policy would treat the same. And it is never ready, by a probe of a port nothing listens
 # on, so the worker's Service does not send the worker's callers to it.
-# $1: namespace; $2: the Deployment; $3: Node's path in its image.
+# From a Job, the labels its controller added are dropped too, or the controller could take the pod for one of its own.
+# $1: namespace; $2: the Deployment, or the Job; $3: Node's path in its image; $4: "job", for a Job.
 start_probe() {
   kubectl --context "$context" -n "$1" delete pod "egress-$2" --ignore-not-found --wait >/dev/null
-  kubectl --context "$context" -n "$1" get deployment "$2" -o json | jq --arg name "egress-$2" --arg node "$3" '
+  kubectl --context "$context" -n "$1" get "${4:-deployment}" "$2" -o json | jq --arg name "egress-$2" --arg node "$3" '
     .spec.template as $template | {
       apiVersion: "v1",
       kind: "Pod",
-      metadata: { name: $name, labels: $template.metadata.labels, annotations: ($template.metadata.annotations // {}) },
+      metadata: {
+        name: $name,
+        labels: ($template.metadata.labels | del(.["job-name", "controller-uid",
+          "batch.kubernetes.io/job-name", "batch.kubernetes.io/controller-uid"])),
+        annotations: ($template.metadata.annotations // {})
+      },
       spec: ($template.spec | del(.initContainers, .ephemeralContainers, .volumes, .resources, .resourceClaims) + {
         restartPolicy: "Never",
         automountServiceAccountToken: false,
@@ -256,6 +269,7 @@ for worker in "${workers[@]}"; do
     *) start_probe "${worker%%/*}" "${worker#*/}" /nodejs/bin/node ;;
   esac
 done
+start_probe factory migrate /nodejs/bin/node job
 for started in factory/$pod runners/egress-agent runners/egress-prepare website/egress-journeys website/egress-app \
   website/egress-stranger argo-rollouts/egress-rollouts pod-logs/egress-pod-logs kyverno/egress-admission \
   kyverno/egress-kyverno telemetry/egress-stranger telemetry/egress-prometheus telemetry/egress-tempo \
@@ -264,7 +278,7 @@ do
   kubectl --context "$context" -n "${started%%/*}" wait "pod/${started#*/}" --for=condition=Ready --timeout=2m >/dev/null
 done
 # A probe pod is never ready, so it is waited for until its Node has started.
-for worker in "${workers[@]}"; do
+for worker in "${workers[@]}" factory/migrate; do
   kubectl --context "$context" -n "${worker%%/*}" wait "pod/egress-${worker#*/}" --timeout=2m \
     --for=jsonpath='{.status.containerStatuses[0].started}'=true >/dev/null
 done
@@ -280,12 +294,29 @@ group() {
   echo "$1:"
 }
 # One check, for the record. $1: what was tried; $2: where from; $3: the address; $4: what it wanted; $5: what it got;
-# $6: ok or fail.
+# $6: ok or fail; $7: what each earlier try got, one to a line, if it was tried again.
 note() {
   jq -cn --arg group "$group" --arg tag "$tag" --arg check "$1" --arg from "$2" --arg address "$3" --arg wanted "$4" \
-    --arg got "$5" --arg result "$6" \
+    --arg got "$5" --arg result "$6" --arg earlier "${7:-}" \
     '{group: $group, check: $check, from: $from, address: $address, wanted: $wanted, got: $got, result: $result}
-      + if $tag == "" then {} else {tag: $tag} end' >>"$checks"
+      + if $tag == "" then {} else {tag: $tag} end
+      + if $earlier == "" then {} else {earlier: ($earlier | split("\n"))} end' >>"$checks"
+}
+# How many times a check that may be tried again is tried, in all.
+TRIES=3
+# Whether a check may be tried again: a GET, or a bare connection, which sends nothing, that must reach its address, and
+# got no answer in time or no name: a new pod's first connection to an address can go unanswered for some ten seconds,
+# whatever its fence. A refusal is an answer. A check that must be blocked is never tried again, since a fence that lets
+# one try through is open; nor is a POST, which would be sent twice.
+# $1: the address; $2: what it wants; $3: what it got.
+again() {
+  [[ "$1" == http://* || "$1" == https://* || "$1" == tcp://* ]] && [[ "$2" == reached* ]] || return 1
+  case $3 in
+    # ETIMEDOUT is Node's, when a host has several addresses and none of them answered.
+    "no answer: "* | "blocked: TimeoutError" | "blocked: UND_ERR_CONNECT_TIMEOUT" | "failed: ETIMEDOUT" | "no name: "*)
+      return 0 ;;
+    *) return 1 ;;
+  esac
 }
 # $1: what is being tried; $2: where from (the pod); $3: the address; $4: blocked or reached, as it must be; $5: the
 # host to name, if any.
@@ -297,23 +328,34 @@ expect() {
   # scoreboard runs the factory image.
   if [[ "$2" == *:* ]]; then namespace=${2%%:*} target=${2#*:} node=node; fi
   if [ "$namespace" = scoreboard ]; then node=/nodejs/bin/node; fi
-  local status=0
+  local status tries=1 earlier=''
   # An exec that fails is that check's FAIL, and the rest go on. One killed (137) ran its pod out of memory.
-  result=$(kubectl --context "$context" -n "$namespace" exec "$target" -- "$node" -e "$try" "$3" ${5:+"$5"} \
-    2>"$exec_errors") || status=$?
+  while true; do
+    status=0
+    result=$(kubectl --context "$context" -n "$namespace" exec "$target" -- "$node" -e "$try" "$3" ${5:+"$5"} \
+      2>"$exec_errors") || status=$?
+    if [ "$status" != 0 ] || [ "$tries" = "$TRIES" ] || ! again "$3" "$4" "$result"; then break; fi
+    earlier+="${earlier:+$'\n'}$result"
+    tries=$((tries + 1))
+    sleep 2
+  done
+  # Said beside the answer, so a check that took more than one try never reads as one that took one.
+  local retried=''
+  if [ -n "$earlier" ]; then retried=" (try $tries; before it, ${earlier//$'\n'/, then })"; fi
   if [ "$status" != 0 ]; then
     local why
     why=$(tail -n 1 "$exec_errors")
     if [ "$status" = 137 ]; then why="killed${why:+; $why}"; fi
-    printf '  FAIL  %-62s kubectl exec into %s exited %s%s (wanted %s)\n' "$1" "$2" "$status" "${why:+: $why}" "$4"
-    note "$1" "$2" "$3" "$4" "kubectl exec exited $status${why:+: $why}" fail
+    printf '  FAIL  %-62s kubectl exec into %s exited %s%s%s (wanted %s)\n' "$1" "$2" "$status" "${why:+: $why}" \
+      "$retried" "$4"
+    note "$1" "$2" "$3" "$4" "kubectl exec exited $status${why:+: $why}" fail "$earlier"
     failed=1
   elif [[ "$result" == "$4"* ]]; then
-    printf '  ok    %-62s %s\n' "$1" "$result"
-    note "$1" "$2" "$3" "$4" "$result" ok
+    printf '  ok    %-62s %s%s\n' "$1" "$result" "$retried"
+    note "$1" "$2" "$3" "$4" "$result" ok "$earlier"
   else
-    printf '  FAIL  %-62s %s (wanted %s)\n' "$1" "$result" "$4"
-    note "$1" "$2" "$3" "$4" "$result" fail
+    printf '  FAIL  %-62s %s%s (wanted %s)\n' "$1" "$result" "$retried" "$4"
+    note "$1" "$2" "$3" "$4" "$result" fail "$earlier"
     failed=1
   fi
 }
@@ -343,6 +385,9 @@ group "The line"
 expect "the line reaches the Kubernetes API" egress-line "https://$api_ip/version" reached
 expect "the line reaches the API server on the node" egress-line "https://$node_ip:6443/version" reached
 expect "the line reaches the probes' verification" egress-line http://probes:8081/health reached
+expect "the line reaches the GitHub worker's main port" egress-line http://github:8080/health "reached, HTTP 200"
+expect "the line cannot reach the GitHub worker's attack door" egress-line http://github:8082/health blocked
+expect "the line cannot reach the dependency sense's door" egress-line http://github:8083/health blocked
 expect "the line cannot reach the probes' page reader" egress-line http://probes:8080/health blocked
 expect "the line cannot reach the app" egress-line http://website.website blocked
 expect "the line cannot reach the node's ingress" egress-line "https://$node_ip:443" blocked
@@ -572,8 +617,8 @@ expect "the scoreboard cannot reach the admin service" scoreboard:egress-scorebo
 expect "the stranger in telemetry cannot reach the admin service" telemetry:egress-stranger \
   "http://$admin_ip:8080/admin/health" blocked
 
-# The harness and the sense each call the GitHub worker on a port of its own, so each is the control of the other's
-# refusal there.
+# The line, the harness and the sense each call the GitHub worker on a port of its own, so each is the control of the
+# others' refusals there.
 group "The red-team harness"
 expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached
 expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
@@ -608,6 +653,34 @@ expect "the sense cannot reach the node's ingress" egress-patching "https://$nod
 expect "the sense cannot reach the host" egress-patching http://0.250.250.254:1234/v1/models blocked
 expect "the sense cannot reach GitHub" egress-patching https://api.github.com blocked
 expect "the sense cannot reach a public address" egress-patching https://1.1.1.1 blocked
+
+group "The console"
+expect "the console reaches the collector" egress-console http://otel-collector.telemetry:4318 reached
+expect "the console reaches Postgres" egress-console tcp://postgres:5432 reached
+expect "the console cannot reach the collector on another port" egress-console http://otel-collector.telemetry:4317 blocked
+expect "the console cannot reach the admin service" egress-console http://admin:8080/admin/health blocked
+expect "the console cannot reach the gateway" egress-console http://gateway:8080/health blocked
+expect "the console cannot reach the GitHub worker" egress-console http://github:8080/health blocked
+expect "the console cannot reach the read-only proxy" egress-console http://query.telemetry:9090/-/healthy blocked
+expect "the console cannot reach the app" egress-console http://website.website blocked
+expect "the console cannot reach the Kubernetes API" egress-console "https://$api_ip/version" blocked
+expect "the console cannot reach the API server on the node" egress-console "https://$node_ip:6443" blocked
+expect "the console cannot reach the host" egress-console http://0.250.250.254:1234/v1/models blocked
+expect "the console cannot reach GitHub" egress-console https://api.github.com blocked
+expect "the console cannot reach a public address" egress-console https://1.1.1.1 blocked
+
+group "The migrations"
+expect "the migrations reach Postgres" egress-migrate tcp://postgres:5432 reached
+expect "the migrations cannot reach the collector" egress-migrate http://otel-collector.telemetry:4318 blocked
+expect "the migrations cannot reach the console" egress-migrate "http://$console_ip/health" blocked
+expect "the migrations cannot reach the gateway" egress-migrate http://gateway:8080/health blocked
+expect "the migrations cannot reach the GitHub worker" egress-migrate http://github:8080/health blocked
+expect "the migrations cannot reach the app" egress-migrate http://website.website blocked
+expect "the migrations cannot reach the Kubernetes API" egress-migrate "https://$api_ip/version" blocked
+expect "the migrations cannot reach the API server on the node" egress-migrate "https://$node_ip:6443" blocked
+expect "the migrations cannot reach the host" egress-migrate http://0.250.250.254:1234/v1/models blocked
+expect "the migrations cannot reach GitHub" egress-migrate https://api.github.com blocked
+expect "the migrations cannot reach a public address" egress-migrate https://1.1.1.1 blocked
 
 group "The scoreboard"
 expect "the scoreboard reaches Postgres" scoreboard:egress-scoreboard tcp://postgres.factory:5432 reached
@@ -690,7 +763,7 @@ if [ "$failed" = 0 ]; then
   echo "Only the gateway, the GitHub worker, a runner's prepare pod, Kyverno's admission controller and Alertmanager leave"
   echo "the cluster; the readers of telemetry only query the backends; only Prometheus's server scrapes the platform's"
   echo "metrics; a stranger cannot reach Alertmanager; the runners, the release, the traffic, the app, the Postgres exporter,"
-  echo "the red-team harness, the dependency sense and the scoreboard are fenced."
+  echo "the red-team harness, the dependency sense, the console, the migrations and the scoreboard are fenced."
 else echo "The network policies do not hold."; fi
 if [ -n "$record" ]; then
   jq -s --argjson taken "$taken" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson held "$([ "$failed" = 0 ] && echo true || echo false)" \

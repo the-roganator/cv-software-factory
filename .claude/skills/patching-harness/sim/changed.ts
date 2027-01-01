@@ -11,23 +11,32 @@
 import { execFileSync } from 'node:child_process';
 import { matchesGlob } from 'node:path';
 import { harnessAlone, TESTS } from '../core/catalogue.ts';
+import { SCRIPTED } from '../core/scripted.ts';
 import { CHECKOUT } from './baseline.ts';
 
 interface Row {
   what: string;
   /** The files, as globs from the checkout's root. */
   files: string[];
+  /** Those of them that are not the row's, as globs too. */
+  except?: string[];
   /** The tests by id, as `make sim TESTS=…` takes them; none, with what proves the files instead (`by`). */
   tests: string[];
   by?: string;
 }
 
 const FACTORY = 'apps/factory/src';
+const SIM = '.claude/skills/patching-harness/sim';
 /** A pass's batches (`../bin/confirm.sh`), without the tests the harness alone proves. C is the majors' at Lights-out. */
 const A = ['1', '2', '3', '5', '14a', '17', '19', '22', '25', '28', 'N3b', 'N5', 'N6'];
 const B = ['4', '6', '7a', '9', '14b', '15', '18', '19', '29', '30'];
 /** Every test of the app's. */
 const APP = TESTS.filter((test) => test.campaign === 'app' && !harnessAlone(test)).map((test) => test.id);
+/** Every test the simulation runs: after the catalogue's and the scripted, those `run.ts` alone names (its `OWN`). */
+const EVERY = [
+  ...[...TESTS, ...SCRIPTED].filter((test) => !harnessAlone(test)).map((test) => test.id),
+  ...['21', 'C', 'unanswered-head', 'join', 'app-workers', 'store-clock'],
+];
 
 export const ROWS: readonly Row[] = [
   {
@@ -79,13 +88,36 @@ export const ROWS: readonly Row[] = [
     tests: [],
     by: 'make check and make e2e',
   },
+  {
+    what: 'what every scenario runs on',
+    files: [`${SIM}/**`],
+    // The scenarios and database tests themselves, and what none of them runs: this map, the mutants, the recorder of worlds, and what
+    // only unit tests use.
+    except: [
+      `${SIM}/scenarios/**`,
+      `${SIM}/**/*.db.test.ts`,
+      `${SIM}/changed.ts`,
+      `${SIM}/mutants.ts`,
+      `${SIM}/mutants/**`,
+      `${SIM}/world/record.ts`,
+      `${SIM}/world/record/**`,
+      `${SIM}/world/{survey,synthetic,test-gateway}.ts`,
+      `${SIM}/world/tools/fixtures.ts`,
+      `${SIM}/github/fixture.ts`,
+      `${SIM}/orchestrator/testing/**`,
+    ],
+    tests: EVERY,
+  },
 ];
 
-/** What no simulation runs: prose, and unit tests, which `make check` runs. A scenario is no unit test. */
+/** What `make sim` alone runs: the scenarios, and the simulation's database tests. */
+const SIMULATED = [`${SIM}/scenarios/**`, `${SIM}/**/*.db.test.ts`];
+/** What no simulation runs: prose, and unit tests, which `make check` runs. */
 const unread = (file: string) =>
-  file.endsWith('.md') || (file.endsWith('.test.ts') && !file.includes('/sim/scenarios/')) || file.includes('/test/');
+  file.endsWith('.md') || (file.endsWith('.test.ts') && !matches(file, SIMULATED)) || file.includes('/test/');
 
 const matches = (file: string, globs: readonly string[]) => globs.some((glob) => matchesGlob(file, glob));
+const isOf = (file: string, row: Row) => matches(file, row.files) && !matches(file, row.except ?? []);
 
 /**
  * The tests of the files changed, why each row was picked, and every other file changed: the simulation runs most of the
@@ -94,7 +126,7 @@ const matches = (file: string, globs: readonly string[]) => globs.some((glob) =>
 export function pickFor(changed: readonly string[], rows: readonly Row[] = ROWS) {
   const files = changed.filter((file) => !unread(file));
   const picked = rows.flatMap((row) => {
-    const of = files.filter((file) => matches(file, row.files));
+    const of = files.filter((file) => isOf(file, row));
     return of.length ? [{ row, of }] : [];
   });
   return {
@@ -103,7 +135,7 @@ export function pickFor(changed: readonly string[], rows: readonly Row[] = ROWS)
       const proof = row.tests.length ? [...new Set(row.tests)].join(' ') : `no test: ${row.by}`;
       return `${row.what} (${of.join(', ')}): ${proof}`;
     }),
-    unmatched: files.filter((file) => !rows.some((row) => matches(file, row.files))),
+    unmatched: files.filter((file) => !rows.some((row) => isOf(file, row))),
   };
 }
 

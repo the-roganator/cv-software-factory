@@ -63,6 +63,11 @@ export const OWN: Readonly<Record<string, string>> = {
   W1a: 'factory-W1.test.ts',
   W1b: 'factory-W1.test.ts',
   X2: 'factory-X2.test.ts',
+  // No test of TESTS.md, but the simulation's own: named as its file is, for a change to what every scenario runs on.
+  'unanswered-head': 'factory-unanswered-head.test.ts',
+  join: 'join.test.ts',
+  'app-workers': '../orchestrator/app-workers.db.test.ts',
+  'store-clock': '../orchestrator/store-clock.db.test.ts',
 };
 
 /**

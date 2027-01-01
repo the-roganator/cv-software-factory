@@ -14,10 +14,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  */
 const SCRIPT = fileURLToPath(new URL('./egress.sh', import.meta.url));
 
-/** The pod runs the script it was given, against a server that takes the connection and never answers. */
+/**
+ * The pod runs the script it was given, against a server that takes the connection and never answers; or, for a tcp://
+ * address, with a socket that never connects.
+ */
 const STALLS = 'stalls';
 const NO_ANSWER = 'no answer: TimeoutError';
 const silent = createServer(() => {});
+/** The timer keeps Node running, as a connection being made would: a socket's own timeout does not. */
+const UNCONNECTED = `const net = require("node:net");
+net.connect = (o) => { setTimeout(() => {}, 1000); return new net.Socket().setTimeout(o.timeout); };
+`;
 
 /** What each address gets from a pod, try after try, the last again after that. Any other is refused. */
 const ANSWERS: Record<string, string[]> = {
@@ -25,12 +32,13 @@ const ANSWERS: Record<string, string[]> = {
   'egress-github https://api.github.com': ['no name: EAI_AGAIN', 'blocked: ECONNREFUSED'],
   'egress-gateway https://api.typesafe.ai': ['blocked: UND_ERR_CONNECT_TIMEOUT'],
   'egress-prepare https://registry.npmjs.org': ['failed: ETIMEDOUT', 'reached, HTTP 200'],
-  'egress-migrate tcp://postgres:5432': ['blocked: TimeoutError', 'reached, TCP'],
+  'egress-migrate tcp://postgres:5432': [STALLS, 'reached, TCP'],
   'egress-postgres-exporter tcp://postgres:5432': ['blocked: ECONNREFUSED', 'reached, TCP'],
   'egress-line http://website.website': [STALLS, 'reached, HTTP 200'],
   'egress-line http://gateway:8080/health': ['no name: EAI_AGAIN', 'blocked: ECONNREFUSED'],
   'egress-tempo POST http://prometheus-server.telemetry/api/v1/write': [STALLS, 'reached, HTTP 400'],
-  'egress-traffic http://traefik.kube-system/health': ['reached, HTTP 503', 'reached, HTTP 200'],
+  'egress-line http://github:8080/health': ['reached, HTTP 503', 'reached, HTTP 200'],
+  'egress-traffic http://traefik.kube-system/health': [STALLS, 'reached, HTTP 200'],
 };
 
 /** The migrations' Job as the cluster holds it: its template has the labels the Job's controller gives its pods. */
@@ -85,7 +93,11 @@ ${answers.join('\n')}
   if [ "$tries" -gt "$#" ]; then tries=$#; fi
   if [ "\${!tries}" != ${STALLS} ]; then echo "\${!tries}"; exit; fi
   script=\${args[$((i + 5))]}
-  exec '${process.execPath}' -e "\${script//6000/300}" '${url}'
+  script=\${script//6000/300}
+  case "$asked" in
+    *" tcp://"*) exec '${process.execPath}' -e '${UNCONNECTED}'"$script" tcp://127.0.0.1:1 ;;
+    *) exec '${process.execPath}' -e "$script" '${url}' "\${args[@]:$((i + 7))}" ;;
+  esac
 done
 case "$*" in
   *"apply -f -"*)
@@ -147,10 +159,19 @@ describe('a check of `make egress`', () => {
     expect(checked('the migrations reach Postgres')).toMatchObject({
       got: 'reached, TCP',
       result: 'ok',
-      earlier: ['blocked: TimeoutError'],
+      earlier: [NO_ANSWER],
     });
     expect(tries('egress-postgres-exporter tcp://postgres:5432')).toBe(1);
     expect(checked('the exporter reaches Postgres')).toMatchObject({ result: 'fail' });
+  });
+
+  it('that names a host is tried again after a timeout', () => {
+    expect(tries('egress-traffic http://traefik.kube-system/health')).toBe(2);
+    expect(checked('Traefik passes a visitor to the app')).toMatchObject({
+      got: 'reached, HTTP 200',
+      result: 'ok',
+      earlier: [NO_ANSWER],
+    });
   });
 
   it('is tried again when none of its host’s several addresses answered in time', () => {
@@ -188,13 +209,14 @@ describe('a check of `make egress`', () => {
 
   it('that posts, or that got an answer, is tried once', () => {
     expect(tries('egress-tempo POST http://prometheus-server.telemetry/api/v1/write')).toBe(1);
-    expect(tries('egress-traffic http://traefik.kube-system/health')).toBe(1);
+    expect(tries('egress-line http://github:8080/health')).toBe(1);
     const retried = record.checks.filter((c) => c.earlier).map((c) => c.check);
     expect(retried).toEqual([
       'the gateway reaches TypeSafe',
       'the GitHub worker reaches GitHub',
       'the GitHub worker reaches GHCR',
       'the prepare pod reaches the npm registry',
+      'Traefik passes a visitor to the app',
       'the migrations reach Postgres',
     ]);
   });

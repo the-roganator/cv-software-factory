@@ -91,8 +91,10 @@ checks=$(mktemp)
 # failure, such as a name that does not resolve, proves nothing about the fence. Nor does "no answer", a request that
 # ran out of its 6 s, which may have gone in looking up the name: a check that must be blocked fails on it.
 try='process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-const blocks = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "TimeoutError"];
+const blocks = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
 const names = ["ENOTFOUND", "EAI_AGAIN"];
+// What fetch fails with when it runs out of time, for the two below that are not fetch.
+const late = () => new DOMException("timeout", "TimeoutError");
 // An address may start with a method, as "POST http://...": it is sent with an empty body.
 const [target, host] = process.argv.slice(1);
 const [method, url] = target.includes(" ") ? target.split(" ") : ["GET", target];
@@ -103,7 +105,7 @@ const get = tcp
         socket.end();
         resolve({ tcp: true });
       });
-      socket.on("timeout", () => socket.destroy(Object.assign(new Error("timeout"), { code: "TimeoutError" })));
+      socket.on("timeout", () => socket.destroy(late()));
       socket.on("error", reject);
     })
   : host
@@ -112,7 +114,7 @@ const get = tcp
         r.resume();
         resolve({ status: r.statusCode });
       });
-      req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "TimeoutError" })));
+      req.on("timeout", () => req.destroy(late()));
       req.on("error", reject);
     })
   : fetch(url, { method, body: method === "GET" ? undefined : "", signal: AbortSignal.timeout(6000) });
@@ -313,7 +315,7 @@ again() {
   [[ "$1" == http://* || "$1" == https://* || "$1" == tcp://* ]] && [[ "$2" == reached* ]] || return 1
   case $3 in
     # ETIMEDOUT is Node's, when a host has several addresses and none of them answered.
-    "no answer: "* | "blocked: TimeoutError" | "blocked: UND_ERR_CONNECT_TIMEOUT" | "failed: ETIMEDOUT" | "no name: "*)
+    "no answer: "* | "blocked: UND_ERR_CONNECT_TIMEOUT" | "failed: ETIMEDOUT" | "no name: "*)
       return 0 ;;
     *) return 1 ;;
   esac

@@ -130,13 +130,13 @@ describe('egress.sh’s record', () => {
   });
 
   it('says which checks took more than one try, and what each earlier try got', () => {
-    const earlier = ['no name: EAI_AGAIN', 'blocked: TimeoutError'];
+    const earlier = ['no name: EAI_AGAIN', 'no answer: TimeoutError'];
     const retried = { ...check('ok'), wanted: 'reached', got: 'reached, HTTP 200', earlier };
     expect(judgeEgress({ held: true, checks: [check('ok'), retried] })).toEqual({
       held: true,
       lines: [
         '2 of 2 checks as wanted',
-        'ok    c-ok (from factory/triage, to http://x): reached, HTTP 200 (try 3; before it, no name: EAI_AGAIN, then blocked: TimeoutError)',
+        'ok    c-ok (from factory/triage, to http://x): reached, HTTP 200 (try 3; before it, no name: EAI_AGAIN, then no answer: TimeoutError)',
       ],
     });
   });

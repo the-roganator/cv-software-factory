@@ -10,6 +10,7 @@
  */
 import { setImmediate } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import type { Autonomy } from '@software-factory/events';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { lockedVersions } from '../../../runner/src/pins.ts';
@@ -21,6 +22,8 @@ import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pi
 
 const HISTORIES = Number(process.env.HISTORIES ?? 0);
 const TIMEOUT = HISTORIES ? 0 : 60_000;
+/** How often the merge queue takes a head out before the worker leaves it to Martin. */
+const TRIES = 3;
 const DAY = 24 * 60 * 60_000;
 /** The days every release waits, less the two hours a daily scan's first sight of one is given. */
 const WAIT = 7 * DAY - 2 * 60 * 60_000;
@@ -60,6 +63,9 @@ const written = (name: string) =>
 const versionIn = (text: string | undefined, name: string) => written(name).exec(text ?? '')?.[2] ?? '';
 const withVersion = (text: string, name: string, version: string) => text.replace(written(name), `$1${version}`);
 
+/** The pins whose every move crosses a major, as the scan says it: each pin's versions here are whole numbers. */
+const MAJORS: ReadonlySet<string> = new Set(['delta', 'epsilon']);
+
 const major = (version: string) => Number(version.split('.')[0]);
 
 interface Moved {
@@ -83,6 +89,8 @@ class World {
   readonly #unread = new Set<string>();
   readonly #asked = new Set<number>();
   readonly #dequeued = new Set<string>();
+  /** How often the queue itself took each head out. */
+  readonly #removed = new Map<string, number>();
   readonly #closed = new Set<string>();
   /** The moves he holds by the label, each until a pull request that makes it merges. */
   readonly #holding = new Set<string>();
@@ -95,6 +103,7 @@ class World {
   readonly #made = new Set<string | undefined>();
   #critical = false;
   #stopped = false;
+  #autonomy: Autonomy = 'lights-out';
   #run = 1000;
   /**
    * The heads the worker may not know, and has not known since: there when it started again, or whose words it was
@@ -108,6 +117,8 @@ class World {
   waited = 0;
   /** The pull requests opened for a release that had waited its days after a scan said it waits. */
   listed = 0;
+  /** The pull requests whole passes left for the level at Guarded, each once a pass. */
+  majors = 0;
   /** The pull requests the last pass left as they stand (`#left`). */
   standing: readonly number[] = [];
   #pulls!: PullStates;
@@ -191,7 +202,7 @@ class World {
           }),
         ];
       const pin = { file, line: lines.findIndex((line) => line.endsWith(`chart: ${name}`)) + 2 };
-      const major = name === 'delta' || name === 'epsilon';
+      const major = MAJORS.has(name);
       const findings = major && this.#critical ? [trivyCritical(pin)] : [];
       return [
         move({
@@ -262,7 +273,7 @@ class World {
         mark: LOCK_MARK,
         withheld: { package: name, from, to: `version ${to}`, pins },
       };
-    const major = name === 'delta' || name === 'epsilon';
+    const major = MAJORS.has(name);
     return { ...common, name, pins, from, to: `chart ${name} ${to}${major ? ' (a major)' : ''}` };
   }
 
@@ -274,6 +285,11 @@ class World {
   /** Whether the day's move of a pin waits on its file's branch for majors. */
   #onMajors(name: string): boolean {
     return this.#day.moves.some((each) => each.name === name && each.major && !each.findings.length);
+  }
+
+  /** Whether a head is a major to the gate: it crosses one, and clears no Critical. */
+  #isMajor(head: string): boolean {
+    return !this.#critical && this.moved(head).some(({ name }) => MAJORS.has(name));
   }
 
   /** What the scan's day moves each pin to. */
@@ -290,8 +306,12 @@ class World {
     this.#worker = await worker(this.repo, '*', () => this.#day, this.#closing, {
       realEnqueue: true,
       pulls: this.#pulls,
-      level: () => ({ autonomy: 'lights-out', stopped: this.#stopped }),
-      rule: (number) => (this.#asked.has(number) ? 'held' : 'move'),
+      level: () => ({ autonomy: this.#autonomy, stopped: this.#stopped }),
+      rule: (number) => {
+        if (this.#asked.has(number)) return 'held';
+        const pull = this.repo.pulls.find((each) => each.number === number);
+        return pull && this.#isMajor(this.headOf(pull)) ? 'major' : 'move';
+      },
       reviews: (number) => (this.#asked.has(number) ? [{ user: { id: MARTIN }, state: 'CHANGES_REQUESTED' }] : []),
       absent: (head) => (this.#silent.has(head) ? REQUIRED : []),
       pending: (head) => (this.#unread.has(head) ? 'unread' : undefined),
@@ -369,6 +389,7 @@ class World {
         this.#reverted.get(`${name} ${to}`)?.some((back) => back <= major(from)),
       );
       if (again.length) this.#breaks('reverted', `#${pull.number} makes ${again.map(told)} again`);
+      if (clean && this.#autonomy === 'guarded' && this.hold(pull) === 'level') this.majors++;
       if (clean && this.repo.queued(pull.number)) this.#still(pull);
       else if (clean && !this.hold(pull))
         this.#breaks(
@@ -457,6 +478,8 @@ class World {
     if (this.#reworded.has(head)) this.#breaks('old', `#${number} was queued at a head its description does not name`);
     if (this.#asked.has(number)) this.#breaks('asked', `#${number} was queued`);
     if (this.#stopped) this.#breaks('stopped', `#${number} was queued`);
+    if (this.#autonomy === 'guarded' && this.#isMajor(head))
+      this.#breaks('level', `#${number} was queued at Guarded, and ${moved.map(told)} is a major`);
     if (this.#dequeued.has(head)) this.#breaks('dequeued', `#${number} was queued again at the head he took out`);
     // Of a pass that failed, the worker may have read the day or not.
     const days = [this.#targets, this.#read ?? this.#targets];
@@ -481,8 +504,8 @@ class World {
    *   nothing made by the pin step, and `scan critical` finds a Critical that a major clears.
    * - `young x` is a scan that first sees a fix of each pin of `x`, and lists no move to it until it has waited its
    *   days.
-   * - `top x` and `end x` change the first or the last line of `x`'s file on main, and `copy x` the package's other
-   *   copy in the lockfile.
+   * - `top x` and `end x` change the first or the last line of `x`'s file on main, `copy x` the package's other copy in
+   *   the lockfile, and `guarded` and `lights-out` the level, which is Lights-out to begin with.
    */
   async play(event: string): Promise<void> {
     const { repo } = this;
@@ -530,6 +553,10 @@ class World {
       case 'starts':
         this.#stopped = verb === 'stops';
         return;
+      case 'guarded':
+      case 'lights-out':
+        this.#autonomy = verb;
+        return;
       case 'reverts':
         return this.#revert(PLACES[what as Place].file);
     }
@@ -558,7 +585,10 @@ class World {
       for (const { name } of this.moved(head)) this.#holding.delete(name);
       repo.merge(number);
     }
-    if (verb === 'removes') repo.dequeue(number, 'FAILED_CHECKS');
+    if (verb === 'removes') {
+      this.#removed.set(head, (this.#removed.get(head) ?? 0) + 1);
+      repo.dequeue(number, 'FAILED_CHECKS');
+    }
     if (verb === 'dequeues' || verb === 'holds') {
       this.#dequeued.add(head);
       repo.dequeue(number, 'MANUAL');
@@ -584,17 +614,22 @@ class World {
     repo.push({ [file]: text });
   }
 
-  /** Why a pull request is not queued, as `hold` says it, but for the two words a restart may change. */
+  /** Why a pull request is not queued, as `hold` says it, but for the words a restart may change. */
   #held(pull: FakePull) {
     const hold = this.hold(pull);
-    // Left as it is: a worker done with a head Martin took out reads it no more, and one started since says that he
-    // asked for changes. Both hold it.
     const head = this.headOf(pull);
-    const both = this.#asked.has(pull.number) && this.#dequeued.has(head);
-    // So does one that reads no answer there, and says so.
-    const mute = this.#dequeued.has(head) && (this.#unread.has(head) || this.#silent.has(head));
-    if (mute && (hold === 'dequeued' || hold === 'verdict')) return 'dequeued, and unanswered';
-    return both && (hold === 'dequeued' || hold === 'changes-requested') ? 'dequeued, and changes requested' : hold;
+    const spent = (this.#removed.get(head) ?? 0) >= TRIES ? 'queue-spent' : undefined;
+    const done = this.#dequeued.has(head) ? 'dequeued' : spent;
+    // Left as it is: a worker done with a head, as Martin took it out of the queue or the queue did as often as it may,
+    // reads it no more, and says what held it then. One started since says what holds it now. Both hold it.
+    const since = [
+      this.#asked.has(pull.number) && 'changes-requested',
+      (this.#unread.has(head) || this.#silent.has(head)) && 'verdict',
+      this.#isMajor(head) && 'level',
+      // Read before how often the queue took it out, and after whether Martin did.
+      spent && this.repo.conflicts(pull.number) && 'conflict',
+    ];
+    return done && hold && since.includes(hold) ? done : hold;
   }
 
   /**
@@ -653,8 +688,8 @@ const FAILURES = fc
 const EACH: Place[] = ['alpha', 'beta', 'delta', 'epsilon', 'lock'];
 
 /**
- * Histories over one place or two, of ten events, with more besides, and a pass after most of them, as there is hourly.
- * The first event is none, which a history shrinks to.
+ * Histories over one place or two, of ten events, with more besides, and a pass after most of them, as there is hourly,
+ * half of them at Guarded from the start. The first event is none, which a history shrinks to.
  */
 const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrary<History> => {
   const at = (...verbs: string[]) => fc.tuple(fc.constantFrom(...verbs), fc.nat(1)).map((each) => each.join(' '));
@@ -665,6 +700,7 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
     { weight: 6, arbitrary: at('scan') },
     { weight: 6, arbitrary: fc.constantFrom('scan', 'scan gamma', 'scan unmade', 'scan critical') },
     { weight: 2, arbitrary: fc.constantFrom('starts', 'stops') },
+    { weight: 2, arbitrary: fc.constantFrom('guarded', 'lights-out') },
     { weight: 6, arbitrary: at('merges') },
     { weight: 6, arbitrary: at('top', 'end', 'copy') },
     { weight: 6, arbitrary: at('fails', 'broken', 'removes', 'silent', 'unread') },
@@ -675,12 +711,12 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
   return fc
     .record({
       places: fc.uniqueArray(fc.constantFrom(...names), { minLength: 1, maxLength: 2 }),
+      level: fc.constantFrom('', 'guarded'),
       events: fc.array(step, { minLength: 10, maxLength: 10 }),
     })
-    .map(({ places, events }) => ({
+    .map(({ places, level, events }) => ({
       places,
-      events: events
-        .flat()
+      events: [level, ...events.flat()]
         .filter(Boolean)
         .map((each) =>
           each.replace(/^(\w+) ([01])$/, (_, verb, slot) => `${verb} ${places[Number(slot) % places.length]}`),
@@ -693,7 +729,7 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
  * head's three runs. The two play side by side. What the merge queue does to a pull request that only one of them has
  * there, by what is left as it is, happens in neither, so the rest of the history is still compared.
  */
-async function unlike({ places, events }: History): Promise<string[]> {
+async function unlike({ places, events }: History): Promise<Found> {
   const [restarted, never] = [new World(places), new World(places)];
   const both = [restarted, never];
   const once = new Set<number>();
@@ -705,25 +741,33 @@ async function unlike({ places, events }: History): Promise<string[]> {
       for (const number of restarted.standing) once.add(number);
     }
     const [ends, expected] = both.map((world) => world.ends(restarted.standing, once));
-    return isDeepStrictEqual(ends, expected)
+    const broken = isDeepStrictEqual(ends, expected)
       ? []
       : [`restart: ends as ${JSON.stringify(ends)}\n  and with none as ${JSON.stringify(expected)}`];
+    return { broken, majors: never.majors };
   } finally {
     for (const world of both) world.end();
     await setImmediate();
   }
 }
 
-/** What a history breaks, each history played once whichever rule asks. */
-const played = new Map<string, Promise<string[]>>();
-function breaks(history: History, rule: string): Promise<string[]> {
-  const how = rule === 'restart' ? unlike : async (each: History) => (await play(each)).broken;
+/** What is kept of a history once it has played. */
+type Found = Pick<World, 'broken' | 'majors'>;
+/** Each history is played once, whichever rule asks. */
+const played = new Map<string, Promise<Found>>();
+function found(history: History, how: (history: History) => Promise<Found>): Promise<Found> {
   const key = JSON.stringify([how === unlike, history]);
-  const found = played.get(key) ?? how(history).catch((error: unknown) => [`throws: ${error}`]);
+  const all =
+    played.get(key) ??
+    how(history)
+      .then(({ broken, majors }) => ({ broken, majors }))
+      .catch((error: unknown) => ({ broken: [`throws: ${error}`], majors: 0 }));
   // More than the fixed seed's are not kept: there is no end to them.
-  if (!HISTORIES) played.set(key, found);
-  return found.then((all) => all.filter((each) => each.startsWith(`${rule}: `)));
+  if (!HISTORIES) played.set(key, all);
+  return all;
 }
+const breaks = async (history: History, rule: string): Promise<string[]> =>
+  (await found(history, rule === 'restart' ? unlike : play)).broken.filter((each) => each.startsWith(`${rule}: `));
 
 /** Holds a rule over so many histories of a kind. */
 const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
@@ -746,12 +790,25 @@ describe('the pin watch and its queue, over any history', () => {
     ['throws', 'a pass with no request failing throws nothing'],
     ['asked', 'a pull request Martin asked for changes on is never queued'],
     ['stopped', 'nothing is queued while the line is stopped'],
+    ['level', 'no major that clears no Critical is queued at Guarded'],
     ['dequeued', 'a head Martin took out of the queue is not queued again'],
     ['closed', 'a pull request Martin closed is not opened again for the same moves'],
     ['reverted', 'a move Martin put back on main is not made again until its target changes'],
     ['answers', 'a head nothing answers at is written again, or said to be out of runs, within two hours'],
     ['old', 'a head is not queued, nor left queued, once a pass has read a later target for its pin'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
+
+  it.skipIf(HISTORIES)(
+    'level: the fixed seed reaches majors that wait at Guarded',
+    async () => {
+      const runs = 300;
+      let reached = 0;
+      for (const history of await fc.sample(ANY, { numRuns: runs, seed: 7 }))
+        if ((await found(history, play)).majors) reached++;
+      expect(reached).toBeGreaterThan(runs / 10);
+    },
+    TIMEOUT,
+  );
 
   it(
     'held: a move Martin holds by its label is not queued until a pull request that makes it merges',
@@ -931,6 +988,18 @@ describe('faults the rules found', () => {
       'alpha',
       'pass; dequeues alpha; pass; fails alpha; restart',
     ],
+    ...['pass; guarded', 'guarded; pass; lights-out'].map((then): [string, string, Place, string] => [
+      'a major Martin took out is held by a restarted worker too, whatever the level was or is',
+      'restart',
+      'delta',
+      `pass; dequeues delta; ${then}; restart`,
+    ]),
+    ...['asks alpha', 'top alpha'].map((then): [string, string, Place, string] => [
+      'a head the queue took out as often as it may is held by a restarted worker too, whatever holds it since',
+      'restart',
+      'alpha',
+      `pass; removes alpha; pass; removes alpha; pass; removes alpha; pass; ${then}; restart`,
+    ]),
   ];
   it.each(mended)('%s (%s)', async (_, rule, place, events) => {
     const each = events.includes('any')

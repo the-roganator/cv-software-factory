@@ -96,6 +96,9 @@ describe('the files a release changes', () => {
       'scripts/check-kind.test.ts',
       // The pin step's derivation's tests, on an invented manifest's range.
       'scripts/derive.test.ts',
+      // The vulnerability drill and its test, which print that no package.json names the drill's package, and read none.
+      'scripts/drill-vulnerability.test.ts',
+      'scripts/drill-vulnerability.ts',
       // flagd's evaluation library's own package.json, as for the test above.
       'scripts/flagd-sides.ts',
       // The move rule's tests, whose pin step writes a package.json of their own, and a package's version in it.

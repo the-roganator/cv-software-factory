@@ -414,23 +414,31 @@ class World {
 
   /**
    * Whether no pass this day can tell that a pull request's head is the watch's own, nor write another: it stands
-   * without a later target or move the scan lists at its file, or the pin step has not made the lockfile's text it holds.
+   * without a later target or move the scan lists at its file, or moves a pin from another version than the scan does,
+   * as one main was put back from, or the pin step has not made the lockfile's text it holds.
    */
   #unknowable(pull: FakePull): boolean {
     const file = this.#fileOf(pull) ?? '';
     if (this.#writable(file)) return false;
     const text = this.repo.file(this.headOf(pull), file);
     if (file === LOCK) return this.#day.made?.groups[0]?.changed[0]?.text !== text;
-    const major = this.moved(this.headOf(pull)).some(({ name }) => this.#onMajors(name));
+    const moved = this.moved(this.headOf(pull));
+    const major = moved.some(({ name }) => this.#onMajors(name));
+    const scanned = this.repo.file(this.#day.run.headSha, file);
     return [...this.#targets].some(
-      ([name, to]) => this.#file(name) === file && this.#onMajors(name) === major && versionIn(text, name) !== to,
+      ([name, to]) =>
+        this.#file(name) === file &&
+        this.#onMajors(name) === major &&
+        (versionIn(text, name) !== to ||
+          moved.some((each) => each.name === name && each.from !== versionIn(scanned, name))),
     );
   }
 
   /**
    * Left as it is: a request failed as the worker gave a pull request the words of a later target, so its head is no
-   * longer what they say, and no pass this day can write the head they do. It says it does not know the head
-   * (`unrecognised`), which a later scan ends: queued under those words, it would merge what they do not name.
+   * longer what they say, and no pass this day can write the head they do; or the worker started again on a day whose
+   * moves no longer give the head. It says it does not know the head (`unrecognised`), which a later scan ends: queued
+   * under words it is not, it would merge what they do not name.
    */
   #left(pull: FakePull): boolean {
     return this.hold(pull) === 'unrecognised' && this.#forgotten.has(this.headOf(pull)) && this.#unknowable(pull);
@@ -1018,6 +1026,17 @@ describe('faults the rules found', () => {
     const world = await play({ places: ['alpha'], events });
     expect(world.open.map((pull) => [world.repo.queued(pull.number), world.hold(pull)])).toEqual([
       [undefined, 'dequeued'],
+    ]);
+  });
+
+  it('left as it is: a restarted worker does not know a head made from a version main was then put back from', async () => {
+    const events = 'pass; merges alpha; scan alpha; pass; reverts alpha; scan; top alpha; restart; pass'.split('; ');
+    expect(await breaks({ places: ['alpha'], events }, 'restart')).toEqual([]);
+    const world = await play({ places: ['alpha'], events });
+    expect([world.broken, world.open.map((pull) => world.hold(pull))]).toEqual([[], ['unrecognised']]);
+    const next = await play({ places: ['alpha'], events: [...events, 'scan', 'pass'] });
+    expect(next.open.map((pull) => [Boolean(next.repo.queued(pull.number)), next.hold(pull)])).toEqual([
+      [true, undefined],
     ]);
   });
 

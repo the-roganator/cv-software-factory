@@ -43,7 +43,7 @@ import {
   type Severity,
   sarif,
 } from './sarif.ts';
-import { sbomForTrivy, sbomPaths, unreadSystem, withPaths } from './sbom.ts';
+import { sbomForTrivy, sbomPaths, type TrivyPackage, unreadSystem, withPaths } from './sbom.ts';
 import { trivyPin } from './trivy-pin.ts';
 
 export { API_VERSIONS_RECORD, apiVersionsOf } from './api-versions.ts';
@@ -116,7 +116,7 @@ interface TrivyResult {
   Target?: string;
   Class?: string;
   Type?: string;
-  Packages?: { Name?: string; Version?: string; SrcName?: string }[] | null;
+  Packages?: TrivyPackage[] | null;
   Vulnerabilities?: TrivyVulnerability[] | null;
 }
 export interface TrivyReport {

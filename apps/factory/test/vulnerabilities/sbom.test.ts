@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sbomForTrivy, sbomPaths, unreadSystem, withPaths } from '../../src/vulnerabilities/sbom.ts';
+import { sbomForTrivy, sbomPaths, type TrivyPackage, unreadSystem, withPaths } from '../../src/vulnerabilities/sbom.ts';
 import type { TrivyReport } from '../../src/vulnerabilities/scan.ts';
 
 const DPKG = 'acquired package info from DPKG DB: /var/lib/dpkg/status, /usr/share/doc/x/copyright';
@@ -38,19 +38,40 @@ const SYFT = {
 };
 type Packages = { packages: { name: string; sourceInfo?: string; primaryPackagePurpose?: string }[] };
 
-/** Trivy's report of the SBOM above: every package, by its source, but as `changed` has it. */
-const report = (changed: Record<string, string | undefined> = {}): TrivyReport => {
-  const sources = { libssl3t64: 'openssl', git: 'git', bash: 'bash', librtmp1: 'rtmpdump', ...changed };
-  return {
-    Results: [
-      {
-        Class: 'os-pkgs',
-        Packages: Object.entries(sources).flatMap(([Name, SrcName]) => (SrcName ? [{ Name, SrcName }] : [])),
-      },
-      { Class: 'lang-pkgs', Packages: [{ Name: 'undici' }] },
-    ],
-  };
-};
+/** The system's packages above, as Trivy 0.77.0 reports them once handed `sbomForTrivy`'s. */
+const READ: TrivyPackage[] = [
+  {
+    Name: 'libssl3t64',
+    Version: '3.5.10-1~deb13u1',
+    SrcName: 'openssl',
+    SrcVersion: '3.5.10',
+    SrcRelease: '1~deb13u1',
+  },
+  {
+    Name: 'git',
+    Version: '1:2.47.3-0+deb13u1',
+    SrcName: 'git',
+    SrcVersion: '2.47.3',
+    SrcRelease: '0+deb13u1',
+    SrcEpoch: 1,
+  },
+  { Name: 'bash', Version: '5.2.37-2+b10', SrcName: 'bash', SrcVersion: '5.2.37', SrcRelease: '2' },
+  {
+    Name: 'librtmp1',
+    Version: '2.4+20151223.gitfa8646d.1-2+b5',
+    SrcName: 'rtmpdump',
+    SrcVersion: '2.4+20151223.gitfa8646d.1',
+    SrcRelease: '2',
+  },
+];
+
+/** Trivy's report of the SBOM above, with a package changed. */
+const report = (name?: string, changed: Partial<TrivyPackage> = {}): TrivyReport => ({
+  Results: [
+    { Class: 'os-pkgs', Packages: READ.map((pkg) => (pkg.Name === name ? { ...pkg, ...changed } : pkg)) },
+    { Class: 'lang-pkgs', Packages: [{ Name: 'undici' }] },
+  ],
+});
 
 describe("an SBOM of Syft's, as Trivy reads one", () => {
   it('names the operating system, and the source and version each of its packages is built from', () => {
@@ -76,20 +97,21 @@ describe("an SBOM of Syft's, as Trivy reads one", () => {
     expect(unreadSystem(none, { Results: [] })).toBeUndefined();
   });
 
-  it("is unread where Trivy's report lacks one of the system's packages, or has it by another source", () => {
+  it("is unread where Trivy's report lacks one of the system's packages, or has it at another version or from another source", () => {
     const handed = sbomForTrivy(SYFT);
     expect(unreadSystem(handed, report())).toBeUndefined();
-    expect(unreadSystem(handed, report({ git: undefined }))).toBe(
-      "Trivy read 3 of its SBOM's 4 operating-system packages",
-    );
+    const lost = "Trivy read 3 of its SBOM's 4 operating-system packages";
+    expect(unreadSystem(handed, report('git', { Name: 'other' }))).toBe(lost);
+    expect(unreadSystem(handed, report('git', { Version: '1:2.47.2-1' }))).toBe(lost);
     // What Trivy 0.77.0 gives an SBOM straight from Syft: no system, so none of its packages.
     expect(unreadSystem(SYFT, { Results: [{ Class: 'lang-pkgs', Packages: [{ Name: 'undici' }] }] })).toBe(
       "Trivy read 0 of its SBOM's 4 operating-system packages",
     );
     // What it gives one that names the system alone: each package its own source, so most findings missed.
-    expect(unreadSystem(handed, report({ libssl3t64: 'libssl3t64', librtmp1: 'librtmp1' }))).toBe(
-      "Trivy read 2 of its SBOM's operating-system packages without their source",
-    );
+    const mistaken = "Trivy read 1 of its SBOM's operating-system packages without their source";
+    expect(unreadSystem(handed, report('libssl3t64', { SrcName: 'libssl3t64' }))).toBe(mistaken);
+    // The right source at another version: here the package's own, which its source never had.
+    expect(unreadSystem(handed, report('bash', { SrcRelease: '2+b10' }))).toBe(mistaken);
   });
 });
 

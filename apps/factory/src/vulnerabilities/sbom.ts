@@ -57,23 +57,39 @@ export function sbomForTrivy(predicate: unknown): unknown {
   return { ...(predicate as object), packages: [...packages, named] };
 }
 
+/** A package as Trivy reports it: an operating system's source version is in parts. */
+export interface TrivyPackage {
+  Name?: string;
+  Version?: string;
+  SrcName?: string;
+  SrcVersion?: string;
+  SrcRelease?: string;
+  SrcEpoch?: number;
+}
+
+const sourceOf = ({ SrcName, SrcVersion, SrcRelease, SrcEpoch }: TrivyPackage) =>
+  `${SrcName} ${SrcEpoch ? `${SrcEpoch}:` : ''}${SrcVersion}${SrcRelease ? `-${SrcRelease}` : ''}`;
+
 /**
- * Why Trivy's report of an SBOM cannot stand for its operating system's packages: it lacks one, or took one for another
- * source's. Either would close alerts with nothing fixed, and neither fails Trivy. None where it read them all.
+ * Why Trivy's report of an SBOM cannot stand for its operating system's packages: it lacks one at its version, or has
+ * it from another source or source version, by which its findings are matched. Either would close alerts with nothing
+ * fixed, and neither fails Trivy. None where it read them all.
  */
 export function unreadSystem(predicate: unknown, report: TrivyReport): string | undefined {
-  const read = new Map(
+  const read = new Map<string, string>(
     (report.Results ?? [])
       .filter((result) => result.Class === 'os-pkgs')
-      .flatMap((result) => (result.Packages ?? []).map((pkg) => [pkg.Name, pkg.SrcName] as const)),
+      .flatMap((result) =>
+        (result.Packages ?? []).map((pkg) => [`${pkg.Name}@${pkg.Version}`, sourceOf(pkg)] as const),
+      ),
   );
   const own = packagesIn(predicate).flatMap((pkg) => {
     const system = systemPackage(pkg);
-    return system ? [{ name: pkg.name, source: system.source }] : [];
+    return system ? [{ key: `${pkg.name}@${pkg.versionInfo}`, source: `${system.source} ${system.version}` }] : [];
   });
-  const lost = own.filter(({ name }) => !read.has(name)).length;
+  const lost = own.filter(({ key }) => !read.has(key)).length;
   if (lost) return `Trivy read ${own.length - lost} of its SBOM's ${own.length} operating-system packages`;
-  const mistaken = own.filter(({ name, source }) => read.get(name) !== source).length;
+  const mistaken = own.filter(({ key, source }) => read.get(key) !== source).length;
   return mistaken ? `Trivy read ${mistaken} of its SBOM's operating-system packages without their source` : undefined;
 }
 

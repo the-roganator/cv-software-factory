@@ -410,8 +410,8 @@ const unfixed = (versions: readonly string[], fixed: readonly (readonly string[]
  * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`) in
  * each project but those whose range is on another line (`namingProjects`), and the manifests' copies
  * (`importedVersions`) end there or the move is refused. One only a parent brings, pnpm moves to the newest release
- * its parents admit (`pnpm update <name>`), and each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
- * or the work item waits for an override.
+ * its parents admit (`pnpm update <name>`). Each copy on the target's line (`lineOf`), and whatever `from` became, must
+ * reach its line's fix, or the work item waits for an override.
  */
 export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<void> {
   // A package at two versions: each copy to the target on its own line, the older line first.
@@ -438,13 +438,13 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   if (!versions.length) throw new PinsRefused(`The lockfile resolves no ${move.name}.`, 'other');
   const fixed = move.fixed ?? [[move.to]];
   const isOwn = (v: string) => v === move.from || lineOf(v) === lineOf(move.to);
-  const own = (lock: string) => lockedVersions(lock, move.name).filter(isOwn);
+  const isLeft = (v: string) => !versions.includes(v) && lineOf(v) === lineOf(move.from);
+  const own = (lock: string) => lockedVersions(lock, move.name).filter((v) => isOwn(v) || isLeft(v));
   const imported = (lock: string) => [...new Set(importedVersions(lock, move.name))].filter(isOwn);
   // Named where the manifests' own copy is on the move's line: a copy only a parent brings is pnpm's to place.
   const named = imported(before).length > 0;
   const fixedAll = (lock: string) => own(lock).length > 0 && !unfixed(own(lock), fixed).length;
-  // Already made: every copy is at or past the target, or each copy on the move's line at its fix (the manifests' at
-  // the target).
+  // Already made: every copy at the target or past it, or each on the move's line at its fix (a manifest's, the target).
   if (versions.every((v) => compareVersions(v, move.to) >= 0)) return;
   if (fixedAll(before) && (!named || imported(before).join() === move.to)) return;
   if (!versions.includes(move.from))

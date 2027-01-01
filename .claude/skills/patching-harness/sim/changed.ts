@@ -91,10 +91,11 @@ export const ROWS: readonly Row[] = [
   {
     what: 'what every scenario runs on',
     files: [`${SIM}/**`],
-    // The scenarios themselves, and what none of them runs: this map, the mutants, the recorder of worlds, and what
+    // The scenarios and database tests themselves, and what none of them runs: this map, the mutants, the recorder of worlds, and what
     // only unit tests use.
     except: [
       `${SIM}/scenarios/**`,
+      `${SIM}/**/*.db.test.ts`,
       `${SIM}/changed.ts`,
       `${SIM}/mutants.ts`,
       `${SIM}/mutants/**`,
@@ -109,9 +110,11 @@ export const ROWS: readonly Row[] = [
   },
 ];
 
-/** What no simulation runs: prose, and unit tests, which `make check` runs. A scenario is no unit test. */
+/** What `make sim` alone runs: the scenarios, and the simulation's database tests. */
+const SIMULATED = [`${SIM}/scenarios/**`, `${SIM}/**/*.db.test.ts`];
+/** What no simulation runs: prose, and unit tests, which `make check` runs. */
 const unread = (file: string) =>
-  file.endsWith('.md') || (file.endsWith('.test.ts') && !file.includes('/sim/scenarios/')) || file.includes('/test/');
+  file.endsWith('.md') || (file.endsWith('.test.ts') && !matches(file, SIMULATED)) || file.includes('/test/');
 
 const matches = (file: string, globs: readonly string[]) => globs.some((glob) => matchesGlob(file, glob));
 const isOf = (file: string, row: Row) => matches(file, row.files) && !matches(file, row.except ?? []);

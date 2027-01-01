@@ -94,6 +94,7 @@ describe('a pick', () => {
       '.claude/skills/patching-harness/core/verdict.ts',
       '.claude/skills/patching-harness/core/verdict.test.ts',
       '.claude/skills/patching-harness/sim/scenarios/factory-1.test.ts',
+      '.claude/skills/patching-harness/sim/orchestrator/store-clock.db.test.ts',
       '.claude/skills/patching-harness/TESTS.md',
       'apps/factory/src/logs/watcher.ts',
       'packages/events/src/index.ts',
@@ -104,6 +105,7 @@ describe('a pick', () => {
       'apps/factory/src/github/poller.ts',
       '.claude/skills/patching-harness/core/verdict.ts',
       '.claude/skills/patching-harness/sim/scenarios/factory-1.test.ts',
+      '.claude/skills/patching-harness/sim/orchestrator/store-clock.db.test.ts',
       'packages/events/src/index.ts',
     ]);
   });

@@ -552,7 +552,7 @@ function sbom(world: World, file: string, name: string) {
       if (!os) continue;
       const key = `os ${os.family}`;
       const group = groups.get(key) ?? { target: '', class: 'os-pkgs', type: os.family, packages: [] };
-      const name = path.split('/').slice(1).join('/');
+      const name = decodeURIComponent(path.split('/').slice(1).join('/'));
       const [, srcName = name, srcVersion = version] =
         /^built package from: (\S+) (\S+)$/.exec(pkg.sourceInfo ?? '') ?? [];
       group.packages.push({ name, version, srcName, srcVersion });

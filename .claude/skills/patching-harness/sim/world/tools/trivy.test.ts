@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { findingsOf as gateFindings } from '../../../../../../apps/factory/src/gates/lockfile-scan.ts';
 import { nodeInConfig, nodeInSbom } from '../../../../../../apps/factory/src/vulnerabilities/node.ts';
-import { sbomPaths } from '../../../../../../apps/factory/src/vulnerabilities/sbom.ts';
+import { sbomForTrivy, sbomPaths } from '../../../../../../apps/factory/src/vulnerabilities/sbom.ts';
 import {
   databaseAge,
   findingsOf,
@@ -327,6 +327,22 @@ describe('Trivy on an SBOM of ours', () => {
     const args = ['sbom', '--scanners', 'vuln', '--list-all-pkgs', '/src/sbom.spdx.json'];
     const report = await simTools(world, cache, work).trivy(args, dir);
     expect(report.Results?.map((result) => result.Class)).toEqual(['lang-pkgs']);
+  });
+
+  it("decodes a name in an operating system's package's purl, as Syft writes libstdc++6's", async () => {
+    const { world, cache, work } = setUp();
+    await pullDatabases(world, cache);
+    const dir = mkdtempSync(join(work, 'sbom-'));
+    const referenceLocator = 'pkg:deb/debian/libstdc%2B%2B6@14.2.0-19?arch=amd64&distro=debian-13.8&upstream=gcc-14';
+    const pkg = {
+      name: 'libstdc++6',
+      versionInfo: '14.2.0-19',
+      externalRefs: [{ referenceType: 'purl', referenceLocator }],
+    };
+    writeFileSync(join(dir, 'sbom.spdx.json'), JSON.stringify(sbomForTrivy({ packages: [pkg] })));
+    const args = ['sbom', '--scanners', 'vuln', '--list-all-pkgs', '/src/sbom.spdx.json'];
+    const report = await simTools(world, cache, work).trivy(args, dir);
+    expect(report.Results?.[0]?.Packages).toMatchObject([{ Name: 'libstdc++6', SrcName: 'gcc-14' }]);
   });
 });
 

@@ -121,7 +121,10 @@ function purlOf(result: { class: string; type: string }, pkg: ContentPackage, os
   const version = encodeURIComponent(pkg.version).replace(/%2B/g, '+');
   if (result.class === 'os-pkgs' && os) {
     const type = os.family === 'alpine' ? 'apk' : os.family === 'debian' || os.family === 'ubuntu' ? 'deb' : 'rpm';
-    return `pkg:${type}/${os.family}/${pkg.name}@${version}?distro=${os.family}-${os.name}`;
+    const own = pkg.srcVersion === undefined || pkg.srcVersion === pkg.version;
+    const source = pkg.srcName && encodeURIComponent(own ? pkg.srcName : `${pkg.srcName}@${pkg.srcVersion}`);
+    const upstream = source && source !== pkg.name ? `&upstream=${source}` : '';
+    return `pkg:${type}/${os.family}/${pkg.name}@${version}?distro=${os.family}-${os.name}${upstream}`;
   }
   const kind = PURL_TYPES[result.type];
   if (kind === 'npm') return npmPurl(pkg.name, pkg.version);
@@ -529,9 +532,10 @@ const SBOM_LANGUAGES: Record<string, { type: string; target: string }> = {
  * An SPDX SBOM's packages, as Trivy reads one: each by its purl, each language's a result of its own. An operating
  * system's packages are read only where the document names the operating system, as a package whose purpose is
  * `OPERATING-SYSTEM`: Syft writes none, and the real Trivy then gives the OS as `none` and reads no Debian or Alpine
- * package from the SBOM at all, whatever their purls' `distro` says (seen with the pinned 0.77.0 on our console's
- * SBOM). So an image of ours read from its SBOM has its language's findings alone. `pkg:generic/node` is no package
- * Trivy reports: the scan reads Node from the SBOM itself (node.ts's `nodeInSbom`).
+ * package from the SBOM at all, whatever their purls' `distro` says. Its source is the one `sourceInfo` names as
+ * `built package from: <source> <version>`, or the package itself, whatever its purl's `upstream` says. Both seen with
+ * the pinned 0.77.0 on our images' SBOMs, which the scan hands it with the two said its way (sbom.ts's `sbomForTrivy`).
+ * `pkg:generic/node` is no package Trivy reports: the scan reads Node from the SBOM itself (node.ts's `nodeInSbom`).
  */
 function sbom(world: World, file: string, name: string) {
   const document = JSON.parse(readFileSync(file, 'utf-8')) as { packages?: SpdxPackage[] };
@@ -548,7 +552,10 @@ function sbom(world: World, file: string, name: string) {
       if (!os) continue;
       const key = `os ${os.family}`;
       const group = groups.get(key) ?? { target: '', class: 'os-pkgs', type: os.family, packages: [] };
-      group.packages.push({ name: path.split('/').slice(1).join('/'), version });
+      const name = decodeURIComponent(path.split('/').slice(1).join('/'));
+      const [, srcName = name, srcVersion = version] =
+        /^built package from: (\S+) (\S+)$/.exec(pkg.sourceInfo ?? '') ?? [];
+      group.packages.push({ name, version, srcName, srcVersion });
       groups.set(key, group);
       continue;
     }
@@ -581,7 +588,7 @@ function rootfs(world: World, dir: string): Result[] {
 
 /**
  * An SPDX 2.3 document of what an image holds, as Syft makes one and `build.yml` attests it: each package with its
- * purl, and where it was found (`sourceInfo`, which scan.ts's `sbomPaths` reads), and Node as `pkg:generic/node`.
+ * purl, and where it was found (`sourceInfo`, which sbom.ts's `sbomPaths` reads), and Node as `pkg:generic/node`.
  */
 export function spdxOf(contents: Contents, node: string, name: string, created = '2026-01-01T00:00:00Z'): unknown {
   const packages: Record<string, unknown>[] = [];

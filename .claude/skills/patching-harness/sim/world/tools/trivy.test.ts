@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { findingsOf as gateFindings } from '../../../../../../apps/factory/src/gates/lockfile-scan.ts';
 import { nodeInConfig, nodeInSbom } from '../../../../../../apps/factory/src/vulnerabilities/node.ts';
+import { sbomForTrivy, sbomPaths } from '../../../../../../apps/factory/src/vulnerabilities/sbom.ts';
 import {
   databaseAge,
   findingsOf,
@@ -13,7 +14,6 @@ import {
   isRefusal,
   readLockfile,
   readOurs,
-  sbomPaths,
   type Tools,
   type TrivyReport,
 } from '../../../../../../apps/factory/src/vulnerabilities/scan.ts';
@@ -312,33 +312,37 @@ describe('Trivy on an SBOM of ours', () => {
     });
     expect(read).toMatchObject({ source: 'sbom', node: '24.22.0' });
     const findings = findingsOf(read);
-    // Syft names no operating system, so Trivy reads none of the Debian packages, as the real one does.
+    // The Debian packages too: the scan names their system and sources to Trivy, as Syft does not.
     expect(findings.map((f) => [f.advisory, f.type, f.path])).toEqual([
+      ['CVE-2026-0001', 'debian', undefined],
       ['GHSA-lodash', 'node-pkg', 'opt/app/node_modules/lodash/package.json'],
     ]);
-    // An SBOM that names its operating system has its packages read.
-    const named = spdx as { packages: Record<string, unknown>[] };
-    const withOs = {
-      ...named,
-      packages: [
-        ...named.packages,
-        { name: 'debian', versionInfo: '13.1', SPDXID: 'SPDXRef-OS', primaryPackagePurpose: 'OPERATING-SYSTEM' },
-      ],
+  });
+
+  it("reads none of its operating system's packages straight from Syft, as the real one does", async () => {
+    const { world, cache, work } = setUp();
+    await pullDatabases(world, cache);
+    const dir = mkdtempSync(join(work, 'sbom-'));
+    writeFileSync(join(dir, 'sbom.spdx.json'), JSON.stringify(spdxOf(IMAGE_CONTENTS, '24.22.0', 'ghcr.io/o/ours')));
+    const args = ['sbom', '--scanners', 'vuln', '--list-all-pkgs', '/src/sbom.spdx.json'];
+    const report = await simTools(world, cache, work).trivy(args, dir);
+    expect(report.Results?.map((result) => result.Class)).toEqual(['lang-pkgs']);
+  });
+
+  it("decodes a name in an operating system's package's purl, as Syft writes libstdc++6's", async () => {
+    const { world, cache, work } = setUp();
+    await pullDatabases(world, cache);
+    const dir = mkdtempSync(join(work, 'sbom-'));
+    const referenceLocator = 'pkg:deb/debian/libstdc%2B%2B6@14.2.0-19?arch=amd64&distro=debian-13.8&upstream=gcc-14';
+    const pkg = {
+      name: 'libstdc++6',
+      versionInfo: '14.2.0-19',
+      externalRefs: [{ referenceType: 'purl', referenceLocator }],
     };
-    const both = await readOurs(
-      { ...tools, attestations: async () => [withOs] },
-      {
-        item: { kind: 'ours', name: image, file: 'deploy/x.yaml', line: 3, image, signer: 'signer' },
-        key: `deploy/x.yaml ghcr.io/o/ours`,
-        label: image,
-        image,
-        signer: 'signer',
-      },
-    );
-    expect(findingsOf(both).map((f) => [f.advisory, f.type])).toEqual([
-      ['CVE-2026-0001', 'debian'],
-      ['GHSA-lodash', 'node-pkg'],
-    ]);
+    writeFileSync(join(dir, 'sbom.spdx.json'), JSON.stringify(sbomForTrivy({ packages: [pkg] })));
+    const args = ['sbom', '--scanners', 'vuln', '--list-all-pkgs', '/src/sbom.spdx.json'];
+    const report = await simTools(world, cache, work).trivy(args, dir);
+    expect(report.Results?.[0]?.Packages).toMatchObject([{ Name: 'libstdc++6', SrcName: 'gcc-14' }]);
   });
 });
 

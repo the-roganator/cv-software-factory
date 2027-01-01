@@ -43,6 +43,7 @@
 /apps/factory/src/vulnerabilities/moves.ts      @mrogan
 /apps/factory/src/vulnerabilities/read-moves.ts @mrogan
 /apps/factory/src/vulnerabilities/scan.ts       @mrogan
+/apps/factory/src/vulnerabilities/sbom.ts       @mrogan
 /apps/factory/src/vulnerabilities/node.ts       @mrogan
 /apps/factory/src/vulnerabilities/trivy-pin.ts  @mrogan
 /apps/factory/src/vulnerabilities/upload-again.ts @mrogan

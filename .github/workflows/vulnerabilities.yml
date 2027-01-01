@@ -360,15 +360,52 @@ jobs:
           sha: ${{ github.sha }}
           # The alerts are held to the policy once code scanning has processed the upload.
           wait-for-processing: true
-      # First, that code scanning kept the whole upload: it can drop categories and call the processing complete, so the
-      # step fails unless each has an analysis of this upload, by its id, with no error, waiting five minutes for them.
+      # GitHub can record an error on one category and process none after it, which sending the same file again most often
+      # mends: so up to twice more, each only on such an error (upload-again.ts), with the first upload's own inputs.
+      - name: Whether to upload again
+        id: again
+        if: ${{ steps.upload.outputs.sarif-id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SARIF_ID: ${{ steps.upload.outputs.sarif-id }}
+        run: node factory/apps/factory/src/vulnerabilities/upload-again.ts
+      - id: upload-2
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        timeout-minutes: 10
+        if: ${{ steps.again.outputs.again == 'true' }}
+        with:
+          sarif_file: ${{ runner.temp }}/scan/vulnerabilities.sarif
+          checkout_path: ${{ github.workspace }}
+          ref: ${{ github.ref }}
+          sha: ${{ github.sha }}
+          wait-for-processing: true
+      - name: Whether to upload again once more
+        id: again-2
+        if: ${{ steps.upload-2.outputs.sarif-id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SARIF_ID: ${{ steps.upload-2.outputs.sarif-id }}
+        run: node factory/apps/factory/src/vulnerabilities/upload-again.ts
+      - id: upload-3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        timeout-minutes: 10
+        if: ${{ steps.again-2.outputs.again == 'true' }}
+        with:
+          sarif_file: ${{ runner.temp }}/scan/vulnerabilities.sarif
+          checkout_path: ${{ github.workspace }}
+          ref: ${{ github.ref }}
+          sha: ${{ github.sha }}
+          wait-for-processing: true
+      # First, that code scanning kept the whole of the last upload: it can drop categories and call the processing
+      # complete, so the step fails unless each has an analysis of that upload, by its id, with no error, waiting five
+      # minutes for them.
       # Then each excepted result's alert dismissed, and each of the scan's categories' alerts dismissed with no exception
       # in force reopened (alerts.ts), with the job's token.
       - name: Hold the alerts to the policy
         if: ${{ steps.scan.outputs.sarif == 'true' && github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          SARIF_ID: ${{ steps.upload.outputs.sarif-id }}
+          SARIF_ID: ${{ steps.upload-3.outputs.sarif-id || steps.upload-2.outputs.sarif-id || steps.upload.outputs.sarif-id }}
         run: node factory/apps/factory/src/vulnerabilities/alerts.ts "$RUNNER_TEMP/scan/exceptions.json"
       # The verdict judged before the upload, once each new finding's alert exists: fails on a new High or Critical with
       # a fix, one due within a day, or one past its deadline, naming the moves that hold them; and on an image the

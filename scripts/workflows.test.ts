@@ -728,7 +728,7 @@ describe('vulnerabilities.yml', () => {
     const uploads = Object.entries(jobs).flatMap(([id, job]) =>
       (job.steps ?? []).filter((step) => step.uses?.includes('upload-sarif')).map(() => id),
     );
-    expect(uploads).toEqual(['scan']);
+    expect(uploads).toEqual(['scan', 'scan', 'scan']);
     const steps = jobs.scan?.steps ?? [];
     const upload = steps.findIndex((step) => step.uses?.includes('upload-sarif'));
     expect(steps[upload - 1]?.name).toMatch(/^Refuse to upload/);
@@ -785,15 +785,41 @@ describe('vulnerabilities.yml', () => {
     // The verdict fails the run after the upload and the exceptions, so each new finding's alert exists.
     expect(at('Deadlines')).toBeGreaterThan(at('Hold the alerts to the policy'));
     expect(at('Hold the alerts to the policy')).toBeGreaterThan(upload);
-    // The alerts are held once this run's own upload has an analysis in every category.
+    // The alerts are held once this run's own last upload has an analysis in every category.
     expect(steps[at('Hold the alerts to the policy')]?.env?.SARIF_ID).toBe(
-      expression(`steps.${steps[upload]?.id}.outputs.sarif-id`),
+      expression('steps.upload-3.outputs.sarif-id || steps.upload-2.outputs.sarif-id || steps.upload.outputs.sarif-id'),
     );
     expect(steps[at('Deadlines')]?.run).toContain('deadlines.ts --verdict');
     const proving = jobs.prove?.steps ?? [];
     const judged = proving.find((step) => step.name === 'Deadlines and moves, failing on none');
     expect(judged?.run).toContain('--prove');
     expect(proving.at(-1)?.with?.name).toBe('moves');
+  });
+
+  it('uploads the same results again, at most twice, each only on the error the step before it read', () => {
+    const steps = (jobs.scan?.steps ?? []) as ((typeof jobs)[string]['steps'] & object)[number][];
+    const first = steps.findIndex((step) => step.id === 'upload');
+    const from = steps.slice(first, first + 6);
+    expect(from.map((step) => step.id ?? step.name)).toEqual([
+      'upload',
+      'again',
+      'upload-2',
+      'again-2',
+      'upload-3',
+      'Hold the alerts to the policy',
+    ]);
+    for (const [upload, check, before] of [
+      [2, 1, 'upload'],
+      [4, 3, 'upload-2'],
+    ] as const) {
+      expect(from[upload]).toEqual({
+        ...from[0],
+        id: from[upload]?.id,
+        if: expression(`steps.${from[check]?.id}.outputs.again == 'true'`),
+      });
+      expect(from[check]?.run).toBe('node factory/apps/factory/src/vulnerabilities/upload-again.ts');
+      expect(from[check]?.env?.SARIF_ID).toBe(expression(`steps.${before}.outputs.sarif-id`));
+    }
   });
 
   it('proves itself only on a change to the scan or the graph, against the base, as data', () => {

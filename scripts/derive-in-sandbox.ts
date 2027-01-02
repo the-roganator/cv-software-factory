@@ -57,7 +57,7 @@ export class Underived extends Error {
   readonly refused: boolean;
   constructor(stage: Stage) {
     super(STAGES[stage]);
-    this.refused = stage !== 'fetch';
+    this.refused = stage === 'step';
   }
 }
 

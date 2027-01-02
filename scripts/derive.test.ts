@@ -256,6 +256,7 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
       }
     };
     expect(caught('fetch')).toMatchObject({ name: 'Underived', refused: false });
+    expect(caught('tools')).toMatchObject({ name: 'Underived', refused: false });
     expect(caught('step')).toMatchObject({ name: 'Underived', refused: true });
   });
 });

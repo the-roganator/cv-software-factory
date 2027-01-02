@@ -568,7 +568,10 @@ export class World implements WorldPort {
     version: string,
     options: { at?: number; contents?: Contents; tagPrefix?: string } = {},
   ) {
-    const last = this.releasesOf(repository).find((each) => !each.draft && !each.prerelease);
+    const published = this.releasesOf(repository).filter((each) => !each.draft && !each.prerelease);
+    // Named as its own major's newest names its downloads, where it has one: an older line's may be newer, and differ.
+    const major = (tag: string) => tag.replace(/^v/, '').split('.')[0];
+    const last = published.find((each) => major(each.tag_name) === major(version)) ?? published[0];
     const lastVersion = last?.tag_name.replace(/^v/, '');
     const prefix = options.tagPrefix ?? (last?.tag_name.startsWith('v') ? 'v' : '');
     const assets = (last?.assets ?? []).map((asset) => {

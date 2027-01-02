@@ -219,6 +219,13 @@ describe('edits', () => {
     expect(world.releasesOf('o/simtool').map((r) => r.tag_name)).toEqual(['v1.2.1', 'v1.2.0']);
   });
 
+  it("names a release's downloads as its own major's do, whatever an older line released since", () => {
+    const world = World.empty(clockAt(NOW));
+    world.publishRelease('o/simtool', 'v2.0.0', { at: daysAgo(world, 40), assets: [{ name: 'simtool-darwin-x64' }] });
+    world.publishRelease('o/simtool', 'v1.9.1', { at: daysAgo(world, 2), assets: [{ name: 'simtool-macos-x64' }] });
+    expect(world.publishTool('o/simtool', '2.0.1').assets.map((a) => a.name)).toEqual(['simtool-darwin-x64']);
+  });
+
   it("keeps GitHub's API from answering a tool's releases in each way, every one the pin step's `unanswered`", async () => {
     const world = World.empty(clockAt(NOW));
     world.publishRelease('k3d-io/k3d', 'v5.9.0', { at: daysAgo(world, 20) });

@@ -3,8 +3,8 @@
  * a tool's releases of the day). The runner image carries the pnpm mise.lock pins, 12.26.0, under `/opt/pnpm`, and in
  * it confbox 0.3.2, on which the world stages a Critical. pnpm's releases after the pin are its recorded ones at their
  * recorded days, each with a download for the scan to read: those up to 12.30.0 still carry confbox 0.3.2, and two
- * carry 0.3.3: 12.30.1, ten days old at the recording, and 12.31.0, under three. The days are the recording's, so a
- * world recorded on another day may need other releases named, here and as the catalogue's target: `staged` says so.
+ * carry 0.3.3: 12.30.1 and 12.31.0. Where 12.31.0 has waited its days in the recording, every release is that much
+ * younger, so it has one day left and the gaps between them stay pnpm's.
  *
  * The scan must list pnpm's move to 12.30.1, the fix that has waited its seven days, and not to 12.31.0, the newer one
  * that has not; the gate must pass it as `move`, and it merges, nobody touching it. A tool's pin runs nowhere in the cluster, so merged is the end. Judged by the core, as the harness would.
@@ -38,9 +38,11 @@ function staged(world: World) {
     if (!release?.published_at) throw new Error(`the recording has no release v${version} of ${PNPM}`);
     return Date.parse(release.published_at);
   };
+  const age = (version: string) => (world.clock.now() - published(version)) / DAY;
+  const younger = Math.max(0, age(AFTER.at(-1) as string) - (waitDays - 1));
   const releases = AFTER.map((version) => ({
     version,
-    days: (world.clock.now() - published(version)) / DAY,
+    days: age(version) - younger,
     contents: compareSemver(version, FIXED_FROM) >= 0 ? fixed : pinned,
   }));
   const fixes = releases.filter((each) => each.contents === fixed);

@@ -4,8 +4,21 @@
 
 ## The factory
 
+Kyverno's chart (test 5) is put back by `staged/factory/04-kyverno-3.9.1.patch`, to the chart its images at v1.19.1 ran under: `main` took out the comment beside its pin (#1597).
+
 | Commit | Pull request | Puts back | For |
 |---|---|---|---|
+| `1ec46ef0` | #1601 | release-please taken out of the factory -> back in its manifest and the lockfile | the reverts of 964a6d2a and c23e4aa2 below and staged/factory/22-…, which move its lines |
+| `e52012e9` | #1605 | argo-cd 10.20.14 -> back to 10.20.13 in the Makefile | test 17, and the argo-cd reverts below |
+| `65d96820` | #1604 | loki 22.6.1 -> back to 22.6.0 | test 4, and the loki reverts below |
+| `7c7fc807` | #1603 | grafana 15.5.4 -> back to 15.5.3 | test 4, and the grafana reverts below |
+| `b30a7ab8` | #1589 | diff 10.0.1 -> back | the reverts below, whose lockfile lines it rewrote |
+| `0bfe4bcd` | #1592 | vite 8.4.6, the Claude Agent SDK 0.3.358 -> back | the reverts below, whose lockfile lines it rewrote |
+| `900e282a` | #1588 | js-yaml, minimatch in the lockfile -> back | the reverts below, whose lockfile lines it rewrote |
+| `aac19e98` | #1576 | the sidecar pins taken out of loki's and grafana's values -> back in them | the reverts of d26bb00a and 0412ae41 below, whose lines it takes out |
+| `de16644e` | #1570 | the Claude Agent SDK 0.3.357 -> back | the reverts below, whose lockfile lines it rewrote |
+| `a29784dc` | #1553 | @grpc/grpc-js in the lockfile -> back | the reverts below, whose lockfile lines it rewrote |
+| `574d7f75` | #1566 | grafana 15.5.3 -> back to 14.9.0 | test 4, and the grafana reverts below |
 | `d4dd7d1a` | #1545 | argo-cd 10.20.13 -> back to 10.20.12 in the Makefile | test 17, and the argo-cd reverts below |
 | `af6bcd6f` | #1540 | loki 22.6.0 -> back to 21.6.7 | test 4, and the loki reverts below |
 | `d17a09a8` | #1542 | node 24.24.0-trixie-slim's newer digest, at both its images -> back | tests 29 and 30, and the node reverts below |
@@ -75,7 +88,6 @@
 | `5c45ff75` | #1243 | loki 21.6.0 -> back to 21.2.3 | test 4 |
 | `2dc00b0a` | #1244 | opentelemetry-collector 0.183.2 -> 0.182.0 | test 3 |
 | `b25f13fe` | #1241 | grafana 14.6.1 -> back to 14.4.1 | test 4 |
-| `4822fe41` | #1242 | kyverno's chart 3.10.0 -> back, to the chart its images at v1.19.1 ran under | test 5 |
 | `021701ea` | #1234 | two routine lockfile updates -> back | the revert below, whose lockfile lines it rewrote |
 | `66fae861` | #1224 | five routine lockfile updates -> back | the reverts below, whose lockfile lines it rewrote |
 | `29e6f78e` | #1205 | prometheus 30.0.1 -> back to 29.47.2 | test 2 |
@@ -101,6 +113,7 @@ Syft (test 12) is put back by `staged/app/95-syft-v1.54.0.patch`: `main` wrote i
 
 | Commit | Pull request | Puts back | For |
 |---|---|---|---|
+| `291e1aa` | app #197 | Biome in the lockfile and package.json -> back | the reverts below, whose lockfile lines it rewrote |
 | `89f615e0` | app #193 | OpenTelemetry's instrumentations 0.303.0 -> back | the reverts below, whose lockfile lines it rewrote |
 | `b778f415` | app #192 | pnpm 12.30.1 and five packages -> back | the reverts below, whose lockfile lines it rewrote |
 | `57919626` | app #175 | syft v1.58.0 -> back to v1.57.2, under the staged v1.54.0 | test 12 |

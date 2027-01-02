@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   isReason,
@@ -19,8 +20,9 @@ import {
 import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { newKey, readKey } from '../apps/factory/src/vulnerabilities/state.ts';
-import { PinsRefused } from '../apps/runner/src/pins.ts';
+import type { Derived, Undone } from './derive-in-sandbox.ts';
 import { groupsOf, makeDay, makeGroup } from './pins.ts';
+import { headOf } from './read-checkout.ts';
 
 const LOCK = (a: string, b: string) =>
   `lockfileVersion: '9.0'\n\npackages:\n\n  example-a@${a}:\n    resolution: {integrity: sha512-a}\n\n  example-b@${b}:\n    resolution: {integrity: sha512-b}\n`;
@@ -35,6 +37,13 @@ function checkout(files: Record<string, string>): string {
   git('commit', '--quiet', '--message', 'scanned');
   return dir;
 }
+
+/** What a derivation answers: these files, and what it refused and asked. */
+const wrote = (files: [string, string][], refused: Undone[] = [], asked: [string, string][] = []): Derived => ({
+  files: new Map(files),
+  refused,
+  asked: new Map(asked),
+});
 
 const COUNTS = { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 const npm = (index: number, name: string, from: string, to: string, lane: ReadMove['lane'] = 'worker'): ReadMove => ({
@@ -141,8 +150,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
     const group = await makeGroup(
       dir,
       [app[1] as ReadMove],
-      mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
-      async () => new Map([['pnpm-lock.yaml', LOCK('1.0.0', '2.0.3')]]),
+      async () => wrote([['pnpm-lock.yaml', LOCK('1.0.0', '2.0.3')]]),
       Date.parse('2026-11-20T05:00:00Z'),
     );
     expect([group.files, group.moves]).toEqual([['mise.lock', 'mise.toml', 'pnpm-lock.yaml'], [2]]);
@@ -152,17 +160,19 @@ describe('the scan’s making of the moves the pin step makes', () => {
     const dockerfile = `FROM node:1.0.0@sha256:${'a'.repeat(64)}\n`;
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0'), Dockerfile: dockerfile });
     await expect(
-      makeGroup(
-        dir,
-        [npm(1, 'example-a', '1.0.0', '1.0.1')],
-        mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
-        async () =>
-          new Map([
-            ['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')],
-            ['Dockerfile', dockerfile.replace('1.0.0', '2.0.0')],
-          ]),
+      makeGroup(dir, [npm(1, 'example-a', '1.0.0', '1.0.1')], async () =>
+        wrote([
+          ['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')],
+          ['Dockerfile', dockerfile.replace('1.0.0', '2.0.0')],
+        ]),
       ),
     ).rejects.toThrow('The pin step wrote a file its moves do not: Dockerfile is not a file these moves write.');
+    // A file the commit does not hold, or holds as a link, has no text there to compare.
+    symlinkSync('Dockerfile', join(dir, 'linked'));
+    for (const path of ['new.yaml', 'linked'])
+      await expect(
+        makeGroup(dir, [npm(1, 'example-a', '1.0.0', '1.0.1')], async () => wrote([[path, 'x']])),
+      ).rejects.toThrow('The pin step wrote a file the commit scanned does not hold.');
   });
 
   it('keeps what each made move moved, as the diff shows it, and a refused move with the step’s words', async () => {
@@ -170,20 +180,25 @@ describe('the scan’s making of the moves the pin step makes', () => {
     const group = await makeGroup(
       dir,
       [npm(1, 'example-a', '1.0.0', '1.0.1'), npm(2, 'example-b', '2.0.0', '2.0.3')],
-      mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
-      async (checkoutDir, steps, derivation) => {
-        expect(derivation.workspace).toBe(true);
-        // As of the scan's time, keeping each tag's answer (C-1).
-        expect(derivation.asOf).toBe(Date.parse('2026-11-20T05:00:00Z'));
-        derivation.asked?.set(`node:24-slim`, `sha256:${'9'.repeat(64)}`);
-        derivation.asked?.set(`localhost:5000/tools:v1`, `sha256:${'8'.repeat(64)}`);
-        expect(steps.map((step) => step.name)).toEqual(['example-a', 'example-b']);
-        derivation.refused?.(
-          steps[1] as (typeof steps)[number],
-          new PinsRefused('example-b@2.0.3 is too young', 'young'),
+      async ({ moves, ...asked }) => {
+        // On the commit scanned, from its checkout, as of the scan's time, keeping each tag's answer (C-1).
+        expect(asked).toMatchObject({
+          source: pathToFileURL(realpathSync(dir)).href,
+          commit: headOf(dir),
+          workspace: true,
+          asOf: Date.parse('2026-11-20T05:00:00Z'),
+          asked: new Map(),
+          undo: true,
+        });
+        expect(moves.map((step) => step.name)).toEqual(['example-a', 'example-b']);
+        return wrote(
+          [['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')]],
+          [{ index: 1, words: 'example-b@2.0.3 is too young', kind: 'young' }],
+          [
+            ['node:24-slim', `sha256:${'9'.repeat(64)}`],
+            ['localhost:5000/tools:v1', `sha256:${'8'.repeat(64)}`],
+          ],
         );
-        expect(checkoutDir).not.toBe(dir);
-        return new Map([['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')]]);
       },
       Date.parse('2026-11-20T05:00:00Z'),
     );
@@ -228,11 +243,11 @@ describe('the scan’s making of the moves the pin step makes', () => {
     const made = [];
     for (const group of [[moves[0] as ReadMove], moves.slice(1, 3)])
       made.push(
-        await makeGroup(dir, group, mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (checkoutDir, steps) => {
+        await makeGroup(dir, group, async ({ commit, moves: steps }) => {
           // Each group on the commit scanned.
-          expect(execFileSync('git', ['-C', checkoutDir, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
+          expect(commit).toBe(headOf(dir));
           const names = steps.map((step) => step.name);
-          return new Map([
+          return wrote([
             [
               'pnpm-lock.yaml',
               LOCK(names.includes('example-a') ? '1.0.1' : '1.0.0', names.includes('example-b') ? '2.0.3' : '2.0.0'),
@@ -289,10 +304,12 @@ describe('the scan’s making of the moves the pin step makes', () => {
       'a\u0000b\u001b[31mc',
     ];
     const moves = said.map((_, i) => npm(i + 1, `example-${'abcde'[i]}`, '1.0.0', '1.0.1'));
-    const group = await makeGroup(dir, moves, mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (_, steps, d) => {
-      for (const [i, step] of steps.entries()) d.refused?.(step, i === 2 ? said[i] : new Error(said[i]));
-      return new Map();
-    });
+    const group = await makeGroup(dir, moves, async () =>
+      wrote(
+        [],
+        said.map((words, index) => ({ index, words, kind: 'other' })),
+      ),
+    );
     expect(group.moves).toEqual([]);
     expect(group.refused.map((each) => each.reason)).toEqual([
       said[0],
@@ -362,7 +379,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
     expect(refusedOf(3, 'it would not')).toEqual({ move: 3, reason: 'it would not', kind: 'other' });
     // A move the step cannot even name (`stepOf`'s words) is a refusal held to the same rule.
     const unnamed = { ...npm(1, 'example-a', '1.0.0', '1.0.1'), withheld: undefined };
-    const none = await makeGroup(dir, [unnamed], mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async () => new Map());
+    const none = await makeGroup(dir, [unnamed], async () => wrote([]));
     expect(none.refused).toEqual([
       { move: 1, reason: 'a lockfile’s move whose package the scan’s state does not give', kind: 'other' },
     ]);
@@ -372,11 +389,23 @@ describe('the scan’s making of the moves the pin step makes', () => {
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
     const move = { ...npm(1, 'example-a', '1.0.0', '1.0.1'), repository: APP_REPOSITORY };
     let workspace: boolean | undefined;
-    await makeGroup(dir, [move], mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (_, __, derivation) => {
-      workspace = derivation.workspace;
-      return new Map();
+    await makeGroup(dir, [move], async (asked) => {
+      workspace = asked.workspace;
+      return wrote([]);
     });
     expect(workspace).toBe(false);
+  });
+
+  it('reads the commit a checkout is at without running git, on a branch, detached or packed', () => {
+    const dir = checkout({ 'mise.lock': '' });
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+    const commit = git('rev-parse', 'HEAD');
+    expect(headOf(dir)).toBe(commit);
+    git('pack-refs', '--all');
+    expect(headOf(dir)).toBe(commit);
+    git('checkout', '--quiet', '--detach');
+    expect(headOf(dir)).toBe(commit);
+    expect(() => headOf(mkdtempSync(join(tmpdir(), 'scan-pins-')))).toThrow('is at no commit');
   });
 
   it('seals what it made for its repository and run alone', () => {

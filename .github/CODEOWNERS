@@ -16,6 +16,18 @@
 /scripts/pins.ts             @mrogan
 /scripts/scan-key.ts         @mrogan
 /scripts/scan-key.test.ts    @mrogan
+# What keeps a job's secret from the tools it runs: the sandbox they run in, as a second user, the programs that
+# read a merge and make its moves there, what a checkout held before, and the install that runs none of them, with
+# mise's release and checksums
+/scripts/sandbox.sh          @mrogan
+/scripts/sandbox.ts          @mrogan
+/scripts/sandbox.test.ts     @mrogan
+/scripts/tools-sandbox.test.ts @mrogan
+/scripts/sides.ts            @mrogan
+/scripts/derive-in-sandbox.ts @mrogan
+/scripts/read-checkout.ts    @mrogan
+/scripts/locked-tools.sh     @mrogan
+/.devcontainer/Dockerfile    @mrogan
 # The test that holds what those scripts load to Node's own modules and this repository's files
 /scripts/imports.test.ts     @mrogan
 # What the gate's proofs run beyond their own files: the pin step, with its git, the pnpm it installs and its reading
@@ -43,6 +55,7 @@
 /apps/factory/src/vulnerabilities/moves.ts      @mrogan
 /apps/factory/src/vulnerabilities/read-moves.ts @mrogan
 /apps/factory/src/vulnerabilities/scan.ts       @mrogan
+/apps/factory/src/vulnerabilities/run-trivy.ts  @mrogan
 /apps/factory/src/vulnerabilities/sbom.ts       @mrogan
 /apps/factory/src/vulnerabilities/node.ts       @mrogan
 /apps/factory/src/vulnerabilities/trivy-pin.ts  @mrogan
@@ -51,6 +64,7 @@
 /apps/factory/src/vulnerabilities/sarif.ts      @mrogan
 # The seal of the state the scan keeps, which the next scan and the GitHub worker read (ADR 0026)
 /apps/factory/src/vulnerabilities/state.ts      @mrogan
+/apps/factory/src/vulnerabilities/keep-state.ts @mrogan
 /scripts/copilot-held-runs.ts @mrogan
 # Patching's budgets are policy/budgets.ts; the measure and the test that hold the code to them
 /scripts/budgets.ts          @mrogan

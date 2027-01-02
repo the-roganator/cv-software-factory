@@ -189,12 +189,10 @@ describe('every use of mise in CI', () => {
 
   it('saves its cache on main alone, where every other run can read it, or not at all', () => {
     // A copy saved on a pull request's branch or the merge queue's could be read by that branch alone. A job given an
-    // environment's secrets saves none (scripts/workflows.test.ts): caches.yml saves its set of tools for it.
+    // environment's secrets saves none (scripts/workflows.test.ts).
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
     const onMain = "${{ github.ref == 'refs/heads/main' }}";
-    // A workflow another repository calls saves none here and on main there, where no other job installs its tools.
-    const called = `\${{ github.repository != job.workflow_repository && ${onMain.slice(4)}`;
-    for (const { file, save } of uses) expect([onMain, 'false', called], file).toContain(save);
+    for (const { file, save } of uses) expect([onMain, 'false'], file).toContain(save);
     expect(uses.filter(({ file, save }) => file === 'caches.yml' && save !== onMain)).toEqual([]);
   });
 
@@ -206,6 +204,56 @@ describe('every use of mise in CI', () => {
           lock: true,
         });
       }
+    }
+  });
+});
+
+describe('every use of scripts/locked-tools.sh in CI', () => {
+  const script = read('scripts/locked-tools.sh');
+  // Each job's text, by its name: from its own line to the next of that depth.
+  const jobs = readdirSync('.github/workflows')
+    .filter((file) => file.endsWith('.yml'))
+    .flatMap((file) =>
+      [...read(`.github/workflows/${file}`).matchAll(/^ {2}([\w-]+):\n((?: {4}.*\n|\n| {2}#.*\n)+)/gm)].map(
+        ([, job = '', text = '']) => ({ at: `${file} ${job}`, text }),
+      ),
+    );
+  const uses = jobs.flatMap(({ at, text }) =>
+    [...text.matchAll(/^ +run: (?:factory\/)?scripts\/locked-tools\.sh (.+)$/gm)].map(([, tools = '']) => ({
+      at,
+      text,
+      tools: tools.split(' '),
+    })),
+  );
+
+  it('asks for tools mise.lock holds, and for mise and Trivy, each pinned in a file of its own', () => {
+    const lock = locked();
+    expect(uses.length).toBeGreaterThan(0);
+    for (const { at, tools } of uses)
+      for (const tool of tools) expect([...lock.keys(), 'mise', 'trivy'], at).toContain(tool);
+    // The pin of each, where the script reads it: mise's is the dev container's, held to every workflow's above.
+    const dockerfile = read('.devcontainer/Dockerfile');
+    for (const name of ['MISE_VERSION', 'MISE_SHA256_AMD64', 'MISE_SHA256_ARM64']) {
+      expect(script).toContain(name);
+      expect(dockerfile.match(new RegExp(`^ARG ${name}=\\S+$`, 'gm')), name).toHaveLength(1);
+    }
+    expect(read('deploy/images/trivy/Dockerfile').match(/^FROM /gm)).toHaveLength(1);
+  });
+
+  it('checks out the files that pin what it asks for', () => {
+    for (const { at, text, tools } of uses) {
+      const sparse = text
+        .split(/\n(?= +- )/)
+        .find((step) => step.includes('sparse-checkout:') && step.includes('scripts/locked-tools.sh'));
+      // A whole checkout holds them all.
+      if (!sparse) {
+        expect(text, at).not.toContain('sparse-checkout:');
+        continue;
+      }
+      const needs = ['mise.lock', 'scripts/locked-tools.sh'];
+      if (tools.includes('mise')) needs.push('.devcontainer/Dockerfile');
+      if (tools.includes('trivy')) needs.push('deploy/images/trivy/Dockerfile');
+      for (const file of needs) expect(sparse, `${at} ${file}`).toMatch(new RegExp(`^ +${file}$`, 'm'));
     }
   });
 });

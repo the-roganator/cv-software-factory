@@ -1,7 +1,6 @@
 /**
- * mise, as the workflows' steps and the pin step run it: `which` (the derivation's pnpm, scripts/derive.ts's
- * `pinnedPnpm`), `exec` (each step that runs a checkout's own pnpm), `lock` (the pin step's move of a tool,
- * apps/runner/src/pins.ts's `moveTool`) and `trust`. Nothing is installed: every tool a job runs is on the Mac
+ * mise, as the workflows' steps and the pin step run it: `exec` (each step that runs a checkout's own pnpm), `lock` (the
+ * pin step's move of a tool, apps/runner/src/pins.ts's `moveTool`) and `trust`. Nothing is installed: every tool a job runs is on the Mac
  * already, behind the shims where the world answers for it, and `exec` of a version the world does not shim (Node or
  * k3d moved by a pull request) runs the Mac's own install of that version, or fails naming it.
  *
@@ -11,23 +10,13 @@
  * byte. A release or an asset it cannot find fails as mise fails, in mise's own form, which `toolRefused` reads.
  */
 import { createHash } from 'node:crypto';
-import {
-  accessSync,
-  constants,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { compareSemver } from '../versions.ts';
 import type { World } from '../world.ts';
 import { worldFetch } from './fetch.ts';
 import { encode, failed, SHIMMED, succeeded, type ToolAnswer, type ToolCall, type ToolResult } from './protocol.ts';
-import { SHIMS_MARKER } from './shim-dir.ts';
 
 /** The version the simulation's mise says it is. */
 export const MISE_VERSION = '2026.12.0 macos-arm64 (simulated)';
@@ -44,8 +33,6 @@ export async function mise(world: World, call: ToolCall): Promise<ToolAnswer> {
       return encode(succeeded(`${MISE_VERSION}\n`));
     case 'trust':
       return encode(succeeded());
-    case 'which':
-      return encode(which(world, call, rest));
     case 'exec':
     case 'x': {
       const at = rest.indexOf('--');
@@ -124,7 +111,7 @@ function installedVersion(dir: string, version: string): string | undefined {
 }
 
 /** Whether a file is one a process could run. */
-function executable(path: string) {
+export function executable(path: string) {
   try {
     if (!statSync(path).isFile()) return false;
     accessSync(path, constants.X_OK);
@@ -132,44 +119,6 @@ function executable(path: string) {
   } catch {
     return false;
   }
-}
-
-const real = (path: string) => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-
-/** A tool on `PATH`, past every shim of the world's, as the Mac has it. */
-export function onPath(name: string, path: string, shims: readonly string[]): string | undefined {
-  const ours = new Set(shims.map(real));
-  for (const dir of path.split(delimiter).filter(Boolean)) {
-    const candidate = join(dir, name);
-    if (!executable(candidate)) continue;
-    if (ours.has(real(dir)) || existsSync(join(dir, SHIMS_MARKER))) continue;
-    return candidate;
-  }
-  return undefined;
-}
-
-/** `mise which <tool>`: the shim where the world answers for the tool, so what runs it reaches the world; else the Mac's. */
-function which(world: World, call: ToolCall, rest: string[]): ToolResult {
-  const name = rest.find((arg) => !arg.startsWith('-'))?.replace(/@.*$/, '');
-  if (!name) return failed(1, 'mise ERROR which requires a bin name');
-  const shims = [call.shims, world.shimDir()].filter((dir): dir is string => Boolean(dir));
-  if ((SHIMMED as readonly string[]).includes(name)) {
-    const shim = shims.map((dir) => join(dir, name)).find(executable);
-    if (shim) return succeeded(`${shim}\n`);
-  }
-  const found = call.real?.[name] ?? onPath(name, call.env.PATH ?? '', shims);
-  if (!found)
-    return failed(
-      1,
-      `mise ERROR "${name}" is not a valid shim. This likely means you uninstalled a tool and the shim does not point to anything.`,
-    );
-  return succeeded(`${found}\n`);
 }
 
 /** A platform's entry of a tool in `mise.lock`: its table, from its header to the next. */

@@ -1506,6 +1506,8 @@ describe('the scan’s proving run (scripts/check-kind.sh scan)', () => {
     ['the lock deleted', { 'mise.lock': null }],
     ['a setting of mise’s', { 'mise.toml': text('mise.toml').replace('lockfile = true', 'lockfile = false') }],
     ['a script of the scan’s', { 'apps/factory/src/vulnerabilities/kinds/image.ts': 'export {};\n' }],
+    ['the sandbox its tools run in', { 'scripts/sandbox.sh': '#!/bin/sh\n' }],
+    ['the install of its tools', { 'scripts/locked-tools.sh': '#!/bin/sh\n' }],
     ['a scanner’s pin', { 'deploy/images/trivy/Dockerfile': 'FROM x\n' }],
     ['nothing at all', {}],
     ['a script whose name is not ASCII', { 'apps/factory/src/vulnerabilities/kinds/é.ts': 'export {};\n' }],

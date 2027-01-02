@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withChecksRun } from '../apps/factory/src/github/actions.ts';
 import { type Made, namedMark, sealMade } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
@@ -25,6 +25,7 @@ import {
   tooOld,
 } from './moves.ts';
 import type { GitHub, PullRequest, Run } from './review-gate.ts';
+import { type SidesAsked, sidesIn } from './sides.ts';
 
 // The gate's two sides of a merge, read from a repository of git's own as from GitHub's copy, and the move proved on
 // them: what a pull request's head makes on main's tip, and what the merge queue's commit makes on the one it was made
@@ -37,6 +38,9 @@ const ICON = 'apps/console/public/icon.png';
 
 const root = mkdtempSync(join(tmpdir(), 'moves-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+// As by hand: these run git as a plain child, in CI too, where there is no sandbox to read a repository of the test's.
+beforeEach(() => void vi.stubEnv('GITHUB_ACTIONS', ''));
+afterEach(() => void vi.unstubAllEnvs());
 
 const origin = join(root, 'origin');
 mkdirSync(origin);
@@ -106,9 +110,9 @@ const [MOVE_A, MOVE_B] = [[packageMove(1, 'a', 3)], [packageMove(2, 'b', 9)]];
  * Either at 2.0.0 needs `shared` at 2.0.0; both need 3.0.0, which neither pull request wrote alone.
  */
 const pnpm =
-  (base: (path: string) => Promise<string | undefined>): MoveIO['derive'] =>
+  (base: MoveIO['base']): MoveIO['derive'] =>
   async (moves: readonly PinStepMove[]) => {
-    let text = (await base(LOCK)) as string;
+    let text = base(LOCK) as string;
     for (const each of moves) text = text.replace(`  ${each.name}@${each.from}:`, `  ${each.name}@${each.to}:`);
     const moved = ['a', 'b'].filter((name) => text.includes(`  ${name}@2.0.0:`)).length;
     text = text.replace(/ {2}shared@[\d.]+:/, `  shared@${moved === 2 ? '3.0.0' : '2.0.0'}:`);
@@ -122,12 +126,9 @@ const SOURCE = `file://${origin}`;
 /** The scan's day the sides' own derivation would be made as of: these tests prove the moves with their own. */
 const DAY: ScanDay = { moves: [], judged: Date.parse('2026-11-20T05:00:00Z'), asked: new Map() };
 
-let made = 0;
 /** The answer the gate's move job gives on these two sides. */
 async function proved(merge: Parameters<typeof sides>[1], named: ScanMove[]) {
-  const work = join(root, `work-${++made}`);
-  mkdirSync(work);
-  const two = await sides(APP, merge, work, DAY, SOURCE);
+  const two = await sides(APP, merge, [LOCK], DAY, SOURCE);
   return proveMove(two.changed, named, { base: () => undefined, derive: pnpm(two.base) });
 }
 
@@ -180,9 +181,9 @@ describe('what the move job reads of a file (S-M2)', () => {
         to: 'chart prometheus 29.47.2',
       },
     ];
-    const work = join(root, 'work-icon');
-    mkdirSync(work);
-    const two = await sides(APP, { base, mergeBase: base, head }, work, DAY, SOURCE);
+    const two = await sides(APP, { base, mergeBase: base, head }, [CHART, 'not/there.yaml'], DAY, SOURCE);
+    expect(two.base(CHART)).toBe(chart('29.35.0'));
+    expect(two.base('not/there.yaml')).toBeUndefined();
     const io: MoveIO = {
       base: (path) => (path === CHART ? chart('29.35.0') : undefined),
       derive: async () => new Map(),
@@ -192,10 +193,45 @@ describe('what the move job reads of a file (S-M2)', () => {
     });
     // The chart alone is the move.
     const alone = commit('icon-chart', base, { [CHART]: chart('29.47.2') });
-    const one = join(root, 'work-icon-chart');
-    mkdirSync(one);
-    const chartOnly = await sides(APP, { base, mergeBase: base, head: alone }, one, DAY, SOURCE);
+    const chartOnly = await sides(APP, { base, mergeBase: base, head: alone }, [CHART], DAY, SOURCE);
     expect(await proveMove(chartOnly.changed, scan, io)).toMatchObject({ rule: 'move' });
+  });
+});
+
+describe('what the move job takes of the program that reads the sides', () => {
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const asked: SidesAsked = { source: SOURCE, merge: { base, mergeBase: base, head }, paths: [LOCK] };
+  const file = { path: LOCK, status: 'M', modes: ['100644', '100644'], base: 'secret-name', head: 'y', rewrites: [1] };
+  const good = { base, changed: [file], texts: [{ path: LOCK, text: 'x' }] };
+
+  it('is the sides, or that the head conflicts', () => {
+    expect(sidesIn(good, asked)).toEqual({ base, changed: [file], texts: new Map([[LOCK, 'x']]) });
+    // Bytes that are not UTF-8 are null, and a side a file is not on has none.
+    const { base: _, ...added } = { ...file, head: null };
+    expect(sidesIn({ ...good, changed: [added] }, asked)).toMatchObject({ changed: [{ path: LOCK, head: null }] });
+    expect(sidesIn({ conflict: true }, asked)).toBe('conflict');
+  });
+
+  it('is nothing else: no other commit, file or shape, and an error that quotes none of it', () => {
+    const not = 'scripts/sides.ts answered what is not its answer';
+    for (const bad of [
+      {},
+      { ...good, base: head },
+      { ...good, base: 'main' },
+      { ...good, changed: undefined },
+      { ...good, changed: [file, file] },
+      { ...good, changed: [{ ...file, path: '../x' }] },
+      { ...good, changed: [{ ...file, modes: ['100644'] }] },
+      { ...good, changed: [{ ...file, status: 'MM' }] },
+      { ...good, changed: [{ ...file, base: 7 }] },
+      { ...good, changed: [{ ...file, rewrites: ['1'] }] },
+      { ...good, texts: [{ path: 'another.yaml', text: 'x' }] },
+      { ...good, texts: [...good.texts, ...good.texts] },
+      { ...good, texts: [{ path: LOCK, text: null }] },
+      { failed: 'secret-name' },
+    ])
+      expect(() => sidesIn(bad, asked), JSON.stringify(bad)).toThrow(not);
+    expect(() => sidesIn({ failed: 'fetch' }, asked)).toThrow('git could not fetch the commits');
   });
 });
 
@@ -550,16 +586,19 @@ describe('the scan’s moves as the gate reads them', () => {
     const run: Run = { repo: APP, read: 't', token: '', autonomy: '', print: true };
     const onto = (tip: string): GitHub =>
       ({ api: async () => ({ merge_base_commit: { sha: base }, base_commit: { sha: tip } }) }) as unknown as GitHub;
+    const home = join(root, 'home');
+    mkdirSync(home);
+    /** Where git, given its home and no variable of the test's, reads GitHub's copy of the repository. */
+    const gitReads = (source: string) =>
+      writeFileSync(join(home, '.gitconfig'), `[url "${source}"]\n\tinsteadOf = https://github.com/${APP}.git\n`);
     /** The reader as a job of its own loads it, with the scan's key, its scans while `up`, and git reading `origin`. */
     const reader = async (up: { scans: boolean }) => {
       const state: State = fixture('state.json');
       state.day.judged = new Date().toISOString().replace(/\.\d+Z/, 'Z');
       const scans = github(state);
       vi.stubEnv('SCAN_STATE_KEY', text);
-      vi.stubEnv('GIT_CONFIG_COUNT', '1');
-      vi.stubEnv('GIT_CONFIG_KEY_0', `url.${SOURCE}.insteadOf`);
-      vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${APP}.git`);
-      vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
+      vi.stubEnv('HOME', home);
+      gitReads(SOURCE);
       vi.stubGlobal('fetch', async (url: string) => {
         // A refusal, which the scan's own reads do not try again, so no test waits.
         if (!up.scans) return new Response('no', { status: 403 });
@@ -573,7 +612,7 @@ describe('the scan’s moves as the gate reads them', () => {
       return (...[each, pr, github, backoff = []]: Parameters<typeof readMove>) => readMove(each, pr, github, backoff);
     };
     /** GitHub's copy of the repository stops answering git. */
-    const gitDown = () => vi.stubEnv('GIT_ALLOW_PROTOCOL', 'none');
+    const gitDown = () => gitReads(`file://${join(root, 'gone')}`);
     const why = expect.stringContaining('the gate could not read what it proves a move by');
     /** A read refused, which a later try would not change; and one that failed, which it may. */
     const refused = { reason: why };
@@ -623,6 +662,15 @@ describe('the scan’s moves as the gate reads them', () => {
       expect(asked).toBe(3);
       asked = 0;
       expect(await read(run, pull, github(2, busy), [1, 1])).toMatchObject({ rule: 'move' });
+    });
+
+    it('is a wait, never a pass or a refusal, where its sandbox does not start', async () => {
+      const read = await reader({ scans: true });
+      const bin = mkdtempSync(join(root, 'bin-'));
+      writeFileSync(join(bin, 'bash'), '#!/bin/sh\necho "sudo: a password is required" >&2\nexit 1\n', { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH ?? ''}`);
+      vi.stubEnv('GITHUB_ACTIONS', 'true');
+      expect(await read(run, pull, onto(base), [1])).toEqual(unread);
     });
 
     it('is a refusal at once where the head conflicts with main', async () => {

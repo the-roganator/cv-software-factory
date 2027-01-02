@@ -1,17 +1,16 @@
-Fault: the review gate starts cosign with no PATH to find it on, so it never asks whether an image of ours is signed on main, and holds every exact pin, a signed one too, for want of cosign.
+Fault: the review gate looks for cosign on no PATH, so it never asks whether an image of ours is signed on main, and holds every exact pin, a signed one too, for want of cosign.
 Tests: N5
 Catches: N5
 
 diff --git a/scripts/review-gate.ts b/scripts/review-gate.ts
-index ed98951..f384226 100644
 --- a/scripts/review-gate.ts
 +++ b/scripts/review-gate.ts
-@@ -479,7 +479,7 @@ const run = promisify(execFile);
+@@ -475,7 +475,7 @@
+  * logs, and none of this job's tokens is its to reach; by hand it keeps Sigstore's trust root in the home it is given.
   */
- const cosignEnv = (): NodeJS.ProcessEnv =>
-   Object.fromEntries(
--    ['PATH', 'HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-+    ['HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-   );
- 
- /** Whether cosign verifies an image as signed by `build.yml` on main at a commit: it throws as `execFile` does. */
+ export async function cosignVerify(repo: string, revision: string, reference: string): Promise<void> {
+-  const cosign = installed('cosign');
++  const cosign = installed('cosign', '');
+   if (!cosign) throw new Answered('cosign is not installed where the gate runs');
+   const identity = [
+     '--certificate-identity',

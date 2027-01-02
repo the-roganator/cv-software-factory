@@ -159,7 +159,8 @@ What the simulation runs for any change is `make sim CHANGED=1`: `sim/changed.ts
 | A fix in | The harness runs again |
 |---|---|
 | The scan: `apps/factory/src/vulnerabilities/`, `vulnerabilities.yml`, `policy/vulnerabilities.ts` | A and B, and the app tests whose kind of pin it reads; 31 where what a scan keeps from the last changed. |
-| The gate and the pin step: `scripts/review-routing.ts`, `review-gate.ts`, `move.ts`, `moves.ts`, `pins.ts`, `apps/factory/src/github/pin-branch.ts`, `apps/runner/src/pins.ts`, `review.yml`, `pull-request.yml` | A with its forgeries, B; W2; 20 with N8a. |
+| The gate and the pin step: `scripts/review-routing.ts`, `review-gate.ts`, `move.ts`, `moves.ts`, `pins.ts`, `read-checkout.ts`, `derive.ts`, `derive-in-sandbox.ts`, `sides.ts`, `apps/factory/src/github/pin-branch.ts`, `apps/runner/src/pins.ts`, `review.yml`, `pull-request.yml` | A with its forgeries, B; W2; 20 with N8a. |
+| The sandbox and the tools of a job that holds a secret: `scripts/sandbox.sh`, `scripts/sandbox.ts`, `scripts/locked-tools.sh` | A, B; 8a. The simulation has neither systemd nor a Linux binary (`sim/README.md`, "A job's sandbox"), so only a run on GitHub shows what they stop. |
 | What the pin step says of a refusal: `apps/runner/src/pins.ts`'s kinds, `apps/factory/src/vulnerabilities/registry.ts`, `made.ts`'s `kindOf` | None. |
 | The pin watch and the worker's queue: `pins.ts`, `pin-guard.ts`, `pin-branch.ts`, `pin-words.ts`, `own-commit.ts`, `deploys.ts`, `deploy-targets.ts`, `deploy-words.ts`, `deploy-proposals.ts`, `deploy-queue.ts`, `pin-queue.ts`, `workflow-pin-queue.ts`, `queue-one.ts`, `queue-waits.ts`, `queue-comments.ts`, `merging.ts`, `made.ts`, `duplicates.ts`, `dependabot.ts`, `issues.ts` in `apps/factory/src/github/` | A, B; the app tests; 20; W2 and W6. |
 | The level and the stop: `policy/line.ts`, `apps/factory/src/github/level.ts` | B (18 held), W6. |

@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { delimiter, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stepOf } from '../apps/factory/src/github/made.ts';
 import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
+import { lockedPnpm } from '../apps/runner/scripts/install-pnpm.ts';
 import type { Get, Move, Pnpm } from '../apps/runner/src/pins.ts';
 import { askedKey, deriveOn, githubGet, PNPM_RELEASE_AGE, pnpmAge, pnpmAsOf } from './derive.ts';
+import { type DeriveAsked, derived, derivedIn, Underived } from './derive-in-sandbox.ts';
 
 /** A checkout git tracks, with these files committed. */
 function checkout(files: Record<string, string>): string {
@@ -93,17 +95,18 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     ).rejects.toThrow(/Its registry no longer has gcr\.io\/distroless\/static at sha256:5{64}/);
   });
 
-  /** pnpm, as a script that keeps each run's arguments and moves the package as `pnpm update` would. */
-  const recording = () => {
+  const LOCKED = lockedPnpm(readFileSync(join(import.meta.dirname, '../mise.lock'), 'utf-8'), 'linux-x64').version;
+  /** pnpm at a version, as a script that keeps each run's arguments and moves the package as `pnpm update` would. */
+  const recording = (version = LOCKED) => {
     const bin = mkdtempSync(join(tmpdir(), 'derive-pnpm-'));
     const pnpm = join(bin, 'pnpm');
     const log = join(bin, 'args.json');
     writeFileSync(
       pnpm,
-      `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\nfs.writeFileSync('pnpm-lock.yaml', fs.readFileSync('pnpm-lock.yaml', 'utf8').replace(/(example@|version: )1\\.0\\.0/g, (_, at) => at + '1.0.1'));\n`,
+      `#!/usr/bin/env node\nconst fs = require('node:fs');\nif (process.argv[2] === '--version') { console.log(${JSON.stringify(version)}); process.exit(); }\nfs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\nfs.writeFileSync('pnpm-lock.yaml', fs.readFileSync('pnpm-lock.yaml', 'utf8').replace(/(example@|version: )1\\.0\\.0/g, (_, at) => at + '1.0.1'));\n`,
     );
     chmodSync(pnpm, 0o755);
-    return { pnpm, args: () => JSON.parse(readFileSync(log, 'utf8')) as string[] };
+    return { bin, pnpm, args: () => JSON.parse(readFileSync(log, 'utf8')) as string[] };
   };
   const lock = (v: string) =>
     `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      example:\n        specifier: ^1.0.0\n        version: ${v}\n\npackages:\n\n  example@${v}:\n    resolution: {integrity: sha512-x}\n\n  other@2.0.0:\n    resolution: {integrity: sha512-y}\n\nsnapshots:\n\n  example@${v}: {}\n\n  other@2.0.0: {}\n`;
@@ -174,6 +177,86 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     );
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  describe('run as the program the scan and the gate ask', () => {
+    afterEach(() => void vi.unstubAllEnvs());
+    /** The program as by hand, a plain child, with this pnpm the first on PATH. */
+    const withPnpm = (bin: string) => {
+      vi.stubEnv('GITHUB_ACTIONS', '');
+      vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`);
+    };
+    const own: Move = { ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1' };
+    const absent: Move = { ...own, name: 'absent' };
+    const asking = (moves: Move[], undo: boolean): DeriveAsked => {
+      const dir = checkout(files);
+      const commit = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      const asked = new Map([[askedKey(STATIC, 'nonroot'), digest('5')]]);
+      return { source: `file://${dir}`, commit, moves, workspace: true, asked, undo };
+    };
+
+    it('makes the moves on the commit it fetches, and names one it refuses by its place', async () => {
+      const { bin } = recording();
+      withPnpm(bin);
+      const made = await derived(asking([absent, own], true), 60);
+      expect([...made.files]).toEqual([['pnpm-lock.yaml', lock('1.0.1')]]);
+      expect(made.refused).toEqual([{ index: 0, words: 'The lockfile resolves no absent.', kind: 'other' }]);
+      // What it was given to answer a tag with comes back with whatever it asked.
+      expect([...made.asked]).toEqual([[askedKey(STATIC, 'nonroot'), digest('5')]]);
+    });
+
+    it('ends at the first refusal where none is undone, saying which stage failed and never the step’s words', async () => {
+      withPnpm(recording().bin);
+      const refused = await derived(asking([own, absent], false), 60).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(Underived);
+      expect(refused).toMatchObject({ refused: true, message: 'the pin step could not make the moves' });
+    });
+
+    it('runs no pnpm but the one mise.lock holds', async () => {
+      withPnpm(recording('1.2.3').bin);
+      await expect(derived(asking([own], false), 60)).rejects.toThrow(
+        'the pnpm to make the moves with is not the one mise.lock holds',
+      );
+    });
+  });
+
+  it('takes nothing of an answer that is not one, and quotes none of it', () => {
+    const asked = { moves: [{}, {}], undo: true } as unknown as DeriveAsked;
+    const refusal = { index: 1, words: 'secret-name', kind: 'resolved', past: ['1.0.2'] };
+    const good = { files: [{ path: 'mise.lock', text: 'x' }], refused: [refusal], asked: [['node:24', digest('1')]] };
+    expect(derivedIn(good, asked)).toEqual({
+      files: new Map([['mise.lock', 'x']]),
+      refused: [refusal],
+      asked: new Map([['node:24', digest('1')]]),
+    });
+    for (const bad of [
+      {},
+      { ...good, files: [{ path: '../secret-name', text: 'x' }] },
+      { ...good, files: [{ path: 'mise.lock' }] },
+      { ...good, files: [...good.files, ...good.files] },
+      { ...good, refused: [{ ...refusal, index: 2 }] },
+      { ...good, refused: [refusal, refusal] },
+      { ...good, refused: [{ ...refusal, kind: 'secret-name' }] },
+      { ...good, refused: [{ ...refusal, past: '1.0.2' }] },
+      { ...good, asked: [['node:24', 'secret-name']] },
+      { ...good, asked: [['secret name', digest('1')]] },
+      { failed: 'secret-name' },
+    ])
+      expect(() => derivedIn(bad, asked), JSON.stringify(bad)).toThrow(
+        'scripts/derive-in-sandbox.ts answered what is not its answer',
+      );
+    // A refusal undone where none was to be: the gate's moves are made whole or not at all.
+    expect(() => derivedIn(good, { ...asked, undo: false })).toThrow('what is not its answer');
+    // A commit that could not be fetched is no refusal: a later try may fetch it.
+    const caught = (stage: string) => {
+      try {
+        return derivedIn({ failed: stage }, asked);
+      } catch (error) {
+        return error;
+      }
+    };
+    expect(caught('fetch')).toMatchObject({ name: 'Underived', refused: false });
+    expect(caught('step')).toMatchObject({ name: 'Underived', refused: true });
   });
 });
 

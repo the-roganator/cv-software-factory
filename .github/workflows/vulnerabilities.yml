@@ -37,6 +37,8 @@ on:
       - mise.toml
       - mise.lock
       - policy/repositories.ts
+      - scripts/locked-tools.sh
+      - scripts/sandbox.sh
 
 permissions: {}
 
@@ -154,8 +156,10 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    # The key the state is sealed with, which only a run on main may use (scripts/github-settings.ts). One step reads
-    # it, and nothing of a pull request's runs in this job.
+    # The key the state is sealed with, which only a run on main may use (scripts/github-settings.ts). Two steps hold it,
+    # each running this repository's code on Node alone: one opens the last state before the scan, one seals the next
+    # after it. Every tool between them runs as a second user (scripts/sandbox.sh), who can read neither the key nor the
+    # runner's processes, and nothing of a pull request's runs in this job.
     environment: scan-state
     permissions:
       actions: read # the last run's state, an artifact of that run
@@ -201,6 +205,8 @@ jobs:
             deploy/images/trivy/Dockerfile
             policy/repositories.ts
             policy/vulnerabilities.ts
+            scripts/locked-tools.sh
+            scripts/sandbox.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # The exceptions, from this repository's main alone, whatever commit the caller pins: main's
@@ -222,17 +228,20 @@ jobs:
             echo "::warning::main holds no policy/vulnerabilities.ts yet: the exceptions are this commit's."
           fi
       # kustomize and yq for the list, helm to render its charts, cosign to verify the SBOMs of ours, crane to read the
-      # registries' tags and manifests: each at the version this repository's mise.lock holds.
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.0
-          github_token: ""
-          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
-          # else. A repository that calls this workflow has no such job for these tools, so there the run on main
-          # saves it.
-          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
-          working_directory: factory
-          install_args: node kustomize helm yq cosign crane
+      # registries' tags and manifests: each at the version this repository's mise.lock holds, and Trivy, from the image
+      # its pin names. None of them runs here, or as the runner's user.
+      - name: Install the tools
+        run: factory/scripts/locked-tools.sh node kustomize helm yq cosign crane trivy
+      # The state the last run kept, opened before anything is scanned, so a missing key or a GitHub that does not answer
+      # stops the run before it reads anything. The scan is given no path to it; the deadlines read it.
+      - name: Open the last state
+        env:
+          FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
+          APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
+        run: node factory/apps/factory/src/vulnerabilities/keep-state.ts last "$DEFAULT_BRANCH" "$RUNNER_TEMP/last.json"
       # What the scan derived, kept between runs, never what its verdicts depend on (the advisory databases, the alerts,
       # the exceptions). Trivy's analysis of each layer (scan.ts --cache), which Trivy keys by the layer's digest and its
       # own analysers: this key names Trivy's pin, so a new Trivy starts afresh, and the day, so the day's first run on
@@ -257,49 +266,89 @@ jobs:
         with:
           path: ${{ runner.temp }}/lookups/deadlines.json
           key: vulnerabilities-lookups-${{ steps.day.outputs.day }}
-      # GHCR with the job's token, read-only, for Trivy, its database and cosign: any other registry anonymously.
+      # GHCR with the job's token, read-only, for Trivy, its database, cosign and crane: any other registry anonymously.
+      # In a folder of its own, the one part of the runner's login the sandbox is shown.
       - name: Sign in to GHCR
         env:
           TOKEN: ${{ github.token }}
-        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        run: |
+          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          mkdir -p "$RUNNER_TEMP/docker"
+          printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$auth" > "$RUNNER_TEMP/docker/config.json"
       # It passes, and says the results are for upload (`sarif`), when every item was read, or every item but an image
       # of another's Trivy could not read: that one it hands to the next step, which carries its findings from
-      # the last run's state, and the job's last step fails on it once everything is uploaded and kept.
+      # the last run's state, and the job's last step fails on it once everything is uploaded and kept. Its summary and
+      # its one output are files, which this step copies once the sandbox has ended: no tool is given GitHub's own.
       - name: Scan
         id: scan
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker
         run: |
-          node factory/apps/factory/src/vulnerabilities/scan.ts scanned \
-            --trivy-pin factory/deploy/images/trivy/Dockerfile --out "$RUNNER_TEMP/scan" --upload \
-            --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/trivy"
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy"
+          status=0
+          factory/scripts/sandbox.sh --timeout 5400 --log --read "$GITHUB_WORKSPACE/factory" \
+            --read "$GITHUB_WORKSPACE/scanned" --read "$DOCKER_CONFIG" \
+            --write "$RUNNER_TEMP/scan" --write "$RUNNER_TEMP/trivy" \
+            --env FACTORY_REPOSITORY --env APP_REPOSITORY --env DOCKER_CONFIG -- \
+            node "$GITHUB_WORKSPACE/factory/apps/factory/src/vulnerabilities/scan.ts" "$GITHUB_WORKSPACE/scanned" \
+            --trivy-pin "$GITHUB_WORKSPACE/factory/deploy/images/trivy/Dockerfile" --trivy /opt/factory-tools/bin/trivy \
+            --out "$RUNNER_TEMP/scan" --upload --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/trivy" || status=$?
+          if [ -f "$RUNNER_TEMP/scan/summary.md" ]; then
+            cat "$RUNNER_TEMP/scan/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            rm "$RUNNER_TEMP/scan/summary.md"
+          fi
+          if [ "$status" = 0 ] && grep -qsx 'sarif=true' "$RUNNER_TEMP/scan/outputs"; then
+            echo "sarif=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       # What fixes each finding and since when, ended into each result's message before the upload, each deadline, and
-      # the moves (deadlines.ts, moves.ts). It reads the state the last run kept, with the job's token and the key, for
-      # each finding's days (code scanning's alerts, where there is none it can open), and seals the next. A registry or
-      # a release index that does not answer costs the results that asked it, which keep the last run's fix, and fails
-      # the run at its end. It fails, and nothing is uploaded, when GitHub does not give it the state or those alerts,
-      # or an image was not read and its findings cannot be carried from the state. For a pin that is merely behind
-      # (kinds/wait.ts), a source that does not answer costs that pin's routine update for the day.
+      # the moves (deadlines.ts, moves.ts). It reads the last state, as opened above, for each finding's days (code
+      # scanning's alerts, with the job's token, where there was none to open), and writes the next, plain, for the step
+      # after it to seal. A registry or a release index that does not answer costs the results that asked it, which keep
+      # the last run's fix, and fails the run at its end. It fails, and nothing is uploaded, when GitHub does not give it
+      # those alerts, or an image was not read and its findings cannot be carried from the state. For a pin that is
+      # merely behind (kinds/wait.ts), a source that does not answer costs that pin's routine update for the day.
       - name: Deadlines and moves
         if: ${{ steps.scan.outputs.sarif == 'true' }}
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
           GH_TOKEN: ${{ github.token }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker
           LOOKUPS_DAY: ${{ steps.day.outputs.day }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/lookups"
+          status=0
+          factory/scripts/sandbox.sh --timeout 5400 --log --read "$GITHUB_WORKSPACE/factory" \
+            --read "$GITHUB_WORKSPACE/scanned" --read "$DOCKER_CONFIG" --read "$RUNNER_TEMP/last.json" \
+            --write "$RUNNER_TEMP/scan" --write "$RUNNER_TEMP/trivy" --write "$RUNNER_TEMP/lookups" \
+            --env FACTORY_REPOSITORY --env APP_REPOSITORY --env DOCKER_CONFIG \
+            --env GH_TOKEN --env GITHUB_API_URL --env GITHUB_RUN_ID -- \
+            node "$GITHUB_WORKSPACE/factory/apps/factory/src/vulnerabilities/deadlines.ts" "$RUNNER_TEMP/scan" \
+            --checkout "$GITHUB_WORKSPACE/scanned" \
+            --trivy-pin "$GITHUB_WORKSPACE/factory/deploy/images/trivy/Dockerfile" --trivy /opt/factory-tools/bin/trivy \
+            --write --last "$RUNNER_TEMP/last.json" --next "$RUNNER_TEMP/scan/next.json" \
+            --memo "$RUNNER_TEMP/lookups/deadlines.json" --memo-day "$LOOKUPS_DAY" || status=$?
+          if [ -f "$RUNNER_TEMP/scan/summary.md" ]; then
+            cat "$RUNNER_TEMP/scan/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            rm "$RUNNER_TEMP/scan/summary.md"
+          fi
+          exit "$status"
+      # Checked against its shape, this repository and this run, then sealed where no tool could write. The results and
+      # the verdict are written before it, so no step after it but the layers' cache runs when it fails.
+      - name: Seal the state
+        if: ${{ steps.scan.outputs.sarif == 'true' }}
+        env:
+          FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
+          APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
           SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
         run: |
-          node factory/apps/factory/src/vulnerabilities/deadlines.ts "$RUNNER_TEMP/scan" --checkout scanned \
-            --trivy-pin factory/deploy/images/trivy/Dockerfile --write --state "$DEFAULT_BRANCH" \
-            --memo "$RUNNER_TEMP/lookups/deadlines.json" --memo-day "$LOOKUPS_DAY"
-      # The default branch's runs alone save, each entry once (a day's key is not saved again). Trivy writes its cache as
-      # root, in its image: the runner's user is given it to read.
-      - name: Give the runner Trivy's analysis to save
-        if: ${{ !cancelled() && steps.layers.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-        run: |
-          if [ -d "$RUNNER_TEMP/trivy" ]; then sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trivy"; fi
+          node factory/apps/factory/src/vulnerabilities/keep-state.ts seal "$RUNNER_TEMP/scan/next.json" \
+            "$RUNNER_TEMP/state.sealed"
+      # The default branch's runs alone save, each entry once (a day's key is not saved again).
       - if: ${{ !cancelled() && steps.layers.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -325,7 +374,7 @@ jobs:
         if: ${{ steps.scan.outputs.sarif == 'true' }}
         with:
           name: state
-          path: ${{ runner.temp }}/scan/state.sealed
+          path: ${{ runner.temp }}/state.sealed
           if-no-files-found: error
           retention-days: 90
       - id: kept
@@ -416,16 +465,20 @@ jobs:
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
-        run: node factory/apps/factory/src/vulnerabilities/deadlines.ts --verdict "$RUNNER_TEMP/scan"
+        run: |
+          factory/scripts/sandbox.sh --log --read "$GITHUB_WORKSPACE/factory" --read "$RUNNER_TEMP/scan" \
+            --env FACTORY_REPOSITORY --env APP_REPOSITORY -- \
+            node "$GITHUB_WORKSPACE/factory/apps/factory/src/vulnerabilities/deadlines.ts" --verdict "$RUNNER_TEMP/scan"
 
   # The moves no pin's line writes (a lockfile's package, what mise pins, an image that brings another pin with it),
   # made by the pin step on the commit the scan read (scripts/pins.ts, apps/factory/src/github/made.ts), for the GitHub
   # worker's pin watch to commit. It runs whatever the scan's verdict, once the scan kept its moves and
   # its state, in either repository. It holds the scan's key, to open the state the day's moves are read from, and to
   # seal what it made, which names the packages `moves.json` withholds, as the artifact `pins`.
-  # The key goes to one step, which reads it and takes it out of the environment before pnpm or mise runs; the scanned
-  # checkout is data, and pnpm runs on it with no script, no pnpmfile and no `.npmrc` of its own
-  # (apps/runner/src/pins.ts). The review gate makes the same moves again on main.
+  # The key goes to one step, whose script is this repository's, on Node alone: the pnpm, mise and git it starts run as
+  # a second user, who cannot read it (scripts/sandbox.sh). The scanned checkout is data, and pnpm runs on it with no
+  # script, no pnpmfile and no `.npmrc` of its own (apps/runner/src/pins.ts). The review gate makes the same moves again
+  # on main.
   pins:
     name: pins
     needs: scan
@@ -460,23 +513,16 @@ jobs:
           persist-credentials: false
       # This repository's code at the workflow's commit, whole. No dependency is installed: the script imports Node's
       # own modules and this checkout's files alone (scripts/imports.test.ts), and the pnpm it makes a lockfile's move
-      # with is mise's.
+      # with is mise.lock's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: factory
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.0
-          github_token: ""
-          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
-          # else. A repository that calls this workflow has no such job for these tools, so there the run on main
-          # saves it.
-          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
-          working_directory: factory
-          install_args: node pnpm
+      # Installed, not run: pnpm, mise and git run as a second user alone (scripts/sandbox.sh).
+      - name: Install the tools
+        run: factory/scripts/locked-tools.sh node pnpm mise
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
@@ -487,7 +533,7 @@ jobs:
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
-          # The job's read-only token, for a tool's releases on GitHub's API (scripts/derive.ts): never pnpm's or mise's.
+          # The job's read-only token, for a tool's releases on GitHub's API (scripts/derive.ts).
           GH_TOKEN: ${{ github.token }}
           SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
         run: node scripts/pins.ts "$RUNNER_TEMP/state/state.sealed" "$GITHUB_WORKSPACE/scanned" "$RUNNER_TEMP/pins.sealed"
@@ -547,6 +593,8 @@ jobs:
             deploy/images/trivy/Dockerfile
             policy/repositories.ts
             policy/vulnerabilities.ts
+            scripts/locked-tools.sh
+            scripts/sandbox.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # The exceptions, from this repository's main alone, whatever commit the caller pins: main's
@@ -567,13 +615,9 @@ jobs:
           else
             echo "::warning::main holds no policy/vulnerabilities.ts yet: the exceptions are this commit's."
           fi
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.0
-          github_token: ""
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-          working_directory: factory
-          install_args: node kustomize helm yq cosign crane
+      # As the scan runs them: none of them as the runner's user.
+      - name: Install the tools
+        run: factory/scripts/locked-tools.sh node kustomize helm yq cosign crane trivy
       # As the scan keeps them: restored, never saved.
       - name: The day
         id: day
@@ -594,27 +638,59 @@ jobs:
       - name: Sign in to GHCR
         env:
           TOKEN: ${{ github.token }}
-        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        run: |
+          auth=$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          mkdir -p "$RUNNER_TEMP/docker"
+          printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$auth" > "$RUNNER_TEMP/docker/config.json"
       - name: Scan, uploading nothing
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker
+          BASE: ${{ needs.coverage.outputs.base }}
         run: |
-          echo "The base read: $(git -C scanned rev-parse HEAD), the tip of ${GITHUB_BASE_REF} when coverage ran."
-          node factory/apps/factory/src/vulnerabilities/scan.ts scanned \
-            --trivy-pin factory/deploy/images/trivy/Dockerfile --out "$RUNNER_TEMP/scan" \
-            --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/trivy"
+          echo "The base read: $BASE, the tip of ${GITHUB_BASE_REF} when coverage ran."
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy"
+          status=0
+          factory/scripts/sandbox.sh --timeout 5400 --log --read "$GITHUB_WORKSPACE/factory" \
+            --read "$GITHUB_WORKSPACE/scanned" --read "$DOCKER_CONFIG" \
+            --write "$RUNNER_TEMP/scan" --write "$RUNNER_TEMP/trivy" \
+            --env FACTORY_REPOSITORY --env APP_REPOSITORY --env DOCKER_CONFIG -- \
+            node "$GITHUB_WORKSPACE/factory/apps/factory/src/vulnerabilities/scan.ts" "$GITHUB_WORKSPACE/scanned" \
+            --trivy-pin "$GITHUB_WORKSPACE/factory/deploy/images/trivy/Dockerfile" --trivy /opt/factory-tools/bin/trivy \
+            --out "$RUNNER_TEMP/scan" --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/trivy" || status=$?
+          if [ -f "$RUNNER_TEMP/scan/summary.md" ]; then
+            cat "$RUNNER_TEMP/scan/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            rm "$RUNNER_TEMP/scan/summary.md"
+          fi
+          exit "$status"
       # The deadlines' counts and the moves against the repository's alerts as they stand, failing on none of them.
       - name: Deadlines and moves, failing on none
         env:
           FACTORY_REPOSITORY: ${{ vars.FACTORY_REPOSITORY }}
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
           GH_TOKEN: ${{ github.token }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker
           LOOKUPS_DAY: ${{ steps.day.outputs.day }}
         run: |
-          node factory/apps/factory/src/vulnerabilities/deadlines.ts "$RUNNER_TEMP/scan" --checkout scanned \
-            --trivy-pin factory/deploy/images/trivy/Dockerfile --prove --memo "$RUNNER_TEMP/lookups/deadlines.json" \
-            --memo-day "$LOOKUPS_DAY"
+          mkdir -p "$RUNNER_TEMP/lookups"
+          status=0
+          factory/scripts/sandbox.sh --timeout 5400 --log --read "$GITHUB_WORKSPACE/factory" \
+            --read "$GITHUB_WORKSPACE/scanned" --read "$DOCKER_CONFIG" \
+            --write "$RUNNER_TEMP/scan" --write "$RUNNER_TEMP/trivy" --write "$RUNNER_TEMP/lookups" \
+            --env FACTORY_REPOSITORY --env APP_REPOSITORY --env DOCKER_CONFIG \
+            --env GH_TOKEN --env GITHUB_API_URL --env GITHUB_RUN_ID -- \
+            node "$GITHUB_WORKSPACE/factory/apps/factory/src/vulnerabilities/deadlines.ts" "$RUNNER_TEMP/scan" \
+            --checkout "$GITHUB_WORKSPACE/scanned" \
+            --trivy-pin "$GITHUB_WORKSPACE/factory/deploy/images/trivy/Dockerfile" --trivy /opt/factory-tools/bin/trivy \
+            --prove \
+            --memo "$RUNNER_TEMP/lookups/deadlines.json" --memo-day "$LOOKUPS_DAY" || status=$?
+          if [ -f "$RUNNER_TEMP/scan/summary.md" ]; then
+            cat "$RUNNER_TEMP/scan/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            rm "$RUNNER_TEMP/scan/summary.md"
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 5
         with:

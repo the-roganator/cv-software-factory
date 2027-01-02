@@ -1,0 +1,27 @@
+#!/bin/bash
+# `sha256sum --check`, for a download the world's curl made (world/tools/locked.ts): the stand-in's own bytes are not
+# the release's, so the checksum held to is the one the world has of the real download, which curl left beside it, and
+# where the world has none, the one locked is taken as right. Any other file is held to its bytes.
+set -euo pipefail
+case " $* " in
+  *" --check "*) ;;
+  *) echo "sha256sum: the simulation's sha256sum only checks" >&2; exit 1 ;;
+esac
+failed=0
+while read -r sum file; do
+  if [ -f "$file.sim-sha256" ]; then
+    is="$(< "$file.sim-sha256")"
+    [ "$is" != unrecorded ] || is="$sum"
+  else
+    is="$(shasum -a 256 "$file")"
+    is="${is%% *}"
+  fi
+  if [ "$is" != "$sum" ]; then
+    echo "$file: FAILED"
+    failed=1
+  fi
+done
+if [ "$failed" = 1 ]; then
+  echo "sha256sum: WARNING: a computed checksum did NOT match" >&2
+  exit 1
+fi

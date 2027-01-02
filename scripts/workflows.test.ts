@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,8 @@ import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-setti
  * Every workflow, as GitHub reads it (spec 6, guardrails 1 and 2): none runs a pull request's code where a secret is,
  * none runs on a machine of its own, and only two hold an App's key, each from an environment only main may use, and
  * each checking out nothing but main's own files. A third holds the key the scan seals its state with (ADR 0026), in
- * the one job of it no pull request reaches, from an environment only main may use, and gives it to one step.
+ * the jobs of it no pull request reaches, from an environment only main may use, and gives it to the steps that open and
+ * seal the state alone. Where the scan's key or the review App's is, every tool runs in scripts/sandbox.sh's sandbox.
  */
 const DIR = '.github/workflows';
 
@@ -31,6 +32,8 @@ const SCAN = 'vulnerabilities.yml';
 const SCAN_JOB = 'scan';
 /** The scan's job that makes the factory's moves no pin's line writes, after the scan, with the same key. */
 const PINS_JOB = 'pins';
+/** The scan's job that proves it on a pull request, with no key, as the scan runs. */
+const PROVE_JOB = 'prove';
 
 /**
  * The files each of those checks out, and copilot-held-runs.yml, whose token may delete runs: the toolchain's pins and
@@ -55,6 +58,9 @@ const CHECKED_OUT: Record<string, string[]> = {
     'policy/repositories.ts',
     'policy/review-verdict.ts',
     'policy/reviews.ts',
+    'scripts/locked-tools.sh',
+    'scripts/sandbox.sh',
+    'scripts/sandbox.ts',
   ],
   'copilot-held-runs.yml': ['mise.toml', 'mise.lock', 'scripts/copilot-held-runs.ts'],
 };
@@ -130,9 +136,16 @@ function secretsOf(workflow: Workflow, job: Job): { names: string[]; passed: boo
 /** An Actions expression, as a workflow writes one. */
 const expression = (inside: string) => `\${{ ${inside} }}`;
 
+/** The tools a step installs with scripts/locked-tools.sh, which runs none of them; none for any other step. */
+const lockedTools = (step: Step) =>
+  /^(?:factory\/)?scripts\/locked-tools\.sh ([a-z ]+)$/.exec((step.run ?? '').trim())?.[1]?.split(' ');
+
 /** The steps of a job that run a package manager, which is how a dependency is installed. */
 const installs = (job: Job) =>
-  (job.steps ?? []).map((step) => step.run ?? '').filter((run) => /\b(pnpm|npm|npx|yarn|corepack)\b/.test(run));
+  (job.steps ?? [])
+    .filter((step) => !lockedTools(step))
+    .map((step) => step.run ?? '')
+    .filter((run) => /\b(pnpm|npm|npx|yarn|corepack)\b/.test(run));
 
 const environmentOf = (job: Job) => (typeof job.environment === 'string' ? job.environment : job.environment?.name);
 
@@ -199,12 +212,6 @@ describe('every workflow', () => {
     expect(unlimited).toEqual([]);
   });
 
-  // What a job's use of mise's action saves of the toolchain's cache in this repository: nothing. A workflow another
-  // repository calls saves on that repository's main, which has no job of its own that installs these tools.
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
-  const CALLED = "${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}";
-  const unsaved = (save: unknown) => save === false || save === CALLED;
-
   it('saves no toolchain cache from a job that holds an environment’s secrets', () => {
     // A cache saved on main is read by every later run. A job given a secret runs tools after its toolchain is
     // installed, so it reads the cache and leaves the saving to caches.yml, whose job runs mise's action alone.
@@ -213,13 +220,41 @@ describe('every workflow', () => {
         .filter(([, job]) => job.environment !== undefined)
         .flatMap(([id, job]) =>
           (job.steps ?? [])
-            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && !unsaved(step.with?.cache_save))
+            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && step.with?.cache_save !== false)
             .map(() => `${file} ${id}`),
         ),
     );
     expect(saving).toEqual([]);
     const held = workflows.flatMap(({ workflow }) => Object.values(workflow.jobs).filter((job) => job.environment));
     expect(held.length).toBeGreaterThan(3);
+  });
+
+  it('runs no tool as the runner’s user where the scan’s key or the review App’s is, nor where the scan is proved', () => {
+    // The runner's user has sudo, so a tool run as it can read every secret of the job from its processes' memory.
+    const fenced: [string, string, string[]][] = [
+      ['review.yml', MOVE_JOB, ['node', 'pnpm', 'mise']],
+      ['review.yml', 'review', ['node', 'cosign']],
+      [SCAN, SCAN_JOB, ['node', 'kustomize', 'helm', 'yq', 'cosign', 'crane', 'trivy']],
+      [SCAN, PINS_JOB, ['node', 'pnpm', 'mise']],
+      [SCAN, PROVE_JOB, ['node', 'kustomize', 'helm', 'yq', 'cosign', 'crane', 'trivy']],
+    ];
+    for (const [file, id, tools] of fenced) {
+      const at = `${file} ${id}`;
+      const steps = read(file).jobs[id]?.steps ?? [];
+      const uses = steps.map((step) => step.uses ?? '');
+      expect(uses.join('\n'), at).not.toContain('jdx/mise-action@');
+      const installed = steps.flatMap((step) => lockedTools(step) ?? []);
+      expect(installed, at).toEqual(tools);
+      // Each tool but Node by name, and git and Docker, in no command of a step's own. Node runs this repository's code.
+      const named = new RegExp(`(^|[\\s;&|(])(${[...tools.slice(1), 'git', 'docker', 'tar'].join('|')})\\s`, 'm');
+      for (const step of steps.filter((each) => !lockedTools(each))) {
+        const run = step.run ?? '';
+        expect(run, `${at}: ${step.name}`).not.toMatch(named);
+        // The two scripts that start tools of their own are in the sandbox whole.
+        if (/\bscan\.ts|\bdeadlines\.ts" "\$RUNNER_TEMP/.test(run))
+          expect(run, `${at}: ${step.name}`).toMatch(/factory\/scripts\/sandbox\.sh [\s\S]+ -- \\\n\s+node /);
+      }
+    }
   });
 
   it('hands mise’s action no token, wherever it installs the toolchain: mise.lock holds every download', () => {
@@ -311,7 +346,7 @@ describe('every workflow', () => {
     }
   });
 
-  it('gives the scan’s key to the two jobs no pull request reaches, and in the scan to the one step that seals the state', () => {
+  it('gives the scan’s key to the two jobs no pull request reaches, and in the scan to the two steps that open and seal the state', () => {
     const workflow = read(SCAN);
     const keyed = [SCAN_JOB, PINS_JOB];
     for (const [id, job] of Object.entries(workflow.jobs)) {
@@ -334,23 +369,55 @@ describe('every workflow', () => {
     expect(job.env).toBeUndefined();
     const steps = job.steps ?? [];
     const given = steps.filter((step) => JSON.stringify(step).includes('secrets.'));
-    expect(given).toHaveLength(1);
-    expect(given[0]?.env?.[SCAN_STATE_ENVIRONMENT.key]).toBe(expression(`secrets.${SCAN_STATE_ENVIRONMENT.key}`));
-    // That step runs one script of this repository's, from the sparse copy at the workflow's commit; the scanned
-    // repository's checkout is data, and no step runs a file of it.
-    expect(given[0]?.uses).toBeUndefined();
-    expect(given[0]?.run?.trim()).toMatch(/^node factory\/apps\/factory\/src\/vulnerabilities\/deadlines\.ts /);
-    expect(given[0]?.run?.match(/\bnode\b/g)).toHaveLength(1);
+    // Each runs one script of this repository's, from the sparse copy at the workflow's commit, which starts no tool;
+    // the scanned repository's checkout is data, and no step runs a file of it.
+    expect(given.map((step) => step.run?.trim())).toEqual([
+      'node factory/apps/factory/src/vulnerabilities/keep-state.ts last "$DEFAULT_BRANCH" "$RUNNER_TEMP/last.json"',
+      'node factory/apps/factory/src/vulnerabilities/keep-state.ts seal "$RUNNER_TEMP/scan/next.json" \\\n  "$RUNNER_TEMP/state.sealed"',
+    ]);
+    for (const step of given) {
+      expect(step.uses).toBeUndefined();
+      expect(step.env?.[SCAN_STATE_ENVIRONMENT.key]).toBe(expression(`secrets.${SCAN_STATE_ENVIRONMENT.key}`));
+    }
+    // The state is opened before any tool has run, and sealed once the sandbox that wrote it has ended, to a file no
+    // sandbox could write. The plain states are never uploaded.
+    const at = (name: string) => steps.findIndex((step) => step.name === name);
+    expect(steps.indexOf(given[0] as Step)).toBeLessThan(at('Scan'));
+    expect(steps.indexOf(given[1] as Step)).toBe(at('Deadlines and moves') + 1);
+    expect(steps[at('Scan')]?.run).not.toContain('last.json');
+    expect(steps[at('Deadlines and moves')]?.run).toContain('--read "$RUNNER_TEMP/last.json"');
+    const uploaded = steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(uploaded.map((step) => step.with?.path)).toEqual([
+      `${expression('runner.temp')}/scan/moves.json`,
+      `${expression('runner.temp')}/state.sealed`,
+    ]);
     const own = steps.find((step) => step.uses?.startsWith('actions/checkout@') && step.with?.path === 'factory');
     expect(own?.with?.ref).toBe(expression('job.workflow_sha'));
     expect(own?.with?.repository).toBe(expression('job.workflow_repository'));
     expect(own?.with?.['sparse-checkout-cone-mode']).toBe(false);
     for (const step of steps) {
       if (step.uses?.startsWith('actions/checkout@')) expect(step.with?.['persist-credentials'], step.name).toBe(false);
-      for (const [, script] of (step.run ?? '').matchAll(/\bnode\s+(\S+)/g))
+      const runs = lockedTools(step) ? '' : (step.run ?? '');
+      for (const [, script] of runs.matchAll(/\bnode\s+(?:"\$GITHUB_WORKSPACE\/)?(\S+)/g))
         expect(script, step.name).toMatch(/^factory\/apps\/factory\/src\/vulnerabilities\//);
       expect(step.run ?? '', step.name).not.toMatch(/(^|[\s;&|(])(\.\/)?scanned\/\S*(\s|$)/m);
     }
+  });
+
+  it('uploads, keeps and says nothing unless the state was sealed, but for the layers’ cache', () => {
+    // The results and the verdict are written before the state is sealed. A step with no word of a run's status in its
+    // condition runs only if every step before it succeeded; each word here would run it after one that failed.
+    const steps = (read(SCAN).jobs[SCAN_JOB]?.steps ?? []) as (Step & { if?: string; 'continue-on-error'?: unknown })[];
+    const sealed = steps.findIndex((step) => step.name === 'Seal the state');
+    expect(sealed).toBeGreaterThan(-1);
+    expect(steps[sealed]?.if).toBe(expression("steps.scan.outputs.sarif == 'true'"));
+    for (const step of steps) expect(step['continue-on-error'], step.name).toBeUndefined();
+    const whatever = steps.filter((step) => /\b(always|cancelled|failure)\s*\(/.test(step.if ?? ''));
+    expect(whatever.map((step) => step.with?.path)).toEqual([`${expression('runner.temp')}/trivy/fanal`]);
+    expect(whatever[0]?.uses).toMatch(/^actions\/cache\/save@/);
+    // Each upload, and the word to the pins job that there is a state, comes after it.
+    const before = JSON.stringify(steps.slice(0, sealed));
+    expect(before).not.toMatch(/upload-artifact|upload-sarif|kept=true|--verdict/);
   });
 
   it('makes the moves with the scan’s key in one step, after the scan, in either repository, with main’s code', () => {
@@ -380,6 +447,7 @@ describe('every workflow', () => {
     }
     expect(
       steps
+        .filter((step) => !lockedTools(step))
         .map((step) => step.run)
         .filter(Boolean)
         .slice(1),
@@ -439,7 +507,8 @@ describe('every workflow', () => {
       ref: expression('job.workflow_sha'),
       'persist-credentials': false,
     });
-    expect((job.steps ?? []).map((s) => s.run).filter(Boolean)).toEqual(['node scripts/moves.ts --moves']);
+    const own = (job.steps ?? []).filter((s) => s.run && !lockedTools(s));
+    expect(own.map((s) => s.run)).toEqual(['node scripts/moves.ts --moves']);
     expect(installs(job)).toEqual([]);
     // The gate, which holds the key, takes its answers and reads no head itself; it runs whatever the job did.
     const review = workflow.jobs.review as Job & { needs?: unknown };
@@ -779,7 +848,7 @@ describe('vulnerabilities.yml', () => {
     // Each message ends with its fix before the upload, so no alert loses its day; a source not read uploads nothing.
     expect(at('Deadlines and moves')).toBeGreaterThan(at('Scan'));
     expect(at('Deadlines and moves')).toBeLessThan(upload);
-    expect(steps[at('Deadlines and moves')]?.run).toContain('--write');
+    expect(steps[at('Deadlines and moves')]?.run).toContain('--write --last');
     expect(moves).toBeGreaterThan(at('Deadlines and moves'));
     expect(steps[moves]?.with?.name).toBe('moves');
     // The verdict fails the run after the upload and the exceptions, so each new finding's alert exists.
@@ -789,11 +858,55 @@ describe('vulnerabilities.yml', () => {
     expect(steps[at('Hold the alerts to the policy')]?.env?.SARIF_ID).toBe(
       expression('steps.upload-3.outputs.sarif-id || steps.upload-2.outputs.sarif-id || steps.upload.outputs.sarif-id'),
     );
-    expect(steps[at('Deadlines')]?.run).toContain('deadlines.ts --verdict');
+    expect(steps[at('Deadlines')]?.run).toMatch(/sandbox\.sh --log [\s\S]*deadlines\.ts" --verdict/);
     const proving = jobs.prove?.steps ?? [];
     const judged = proving.find((step) => step.name === 'Deadlines and moves, failing on none');
     expect(judged?.run).toContain('--prove');
     expect(proving.at(-1)?.with?.name).toBe('moves');
+  });
+
+  it('copies from the sandbox’s files the one output and the summary, and no output when the scan fails', () => {
+    const copies = (jobs.scan?.steps ?? []).find((step) => step.id === 'scan')?.run ?? '';
+    const work = mkdtempSync(join(tmpdir(), 'scan-outputs-'));
+    /** The step, run with a sandbox that leaves `outputs` and ends as told. */
+    const copied = (outputs: string | undefined, status = 0) => {
+      const temp = join(work, 'temp');
+      const workspace = join(work, 'workspace');
+      for (const dir of [temp, workspace]) rmSync(dir, { recursive: true, force: true });
+      mkdirSync(join(workspace, 'factory/scripts'), { recursive: true });
+      const leaves = outputs === undefined ? '' : `printf '${outputs}' > "$RUNNER_TEMP/scan/outputs"\n`;
+      writeFileSync(
+        join(workspace, 'factory/scripts/sandbox.sh'),
+        `#!/bin/bash\n${leaves}echo told > "$RUNNER_TEMP/scan/summary.md"\nexit ${status}\n`,
+        { mode: 0o755 },
+      );
+      const output = join(workspace, 'output');
+      const summary = join(workspace, 'summary');
+      const ended = spawnSync('bash', ['-e', '-c', copies], {
+        cwd: workspace,
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: temp,
+          DOCKER_CONFIG: temp,
+          GITHUB_WORKSPACE: workspace,
+          GITHUB_REPOSITORY: 'x/y',
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+        },
+      }).status;
+      expect(readFileSync(summary, 'utf-8')).toBe('told\n');
+      expect(existsSync(join(temp, 'scan/summary.md'))).toBe(false);
+      return { ended, output: existsSync(output) ? readFileSync(output, 'utf-8') : '' };
+    };
+    try {
+      expect(copied('sarif=true\\n')).toEqual({ ended: 0, output: 'sarif=true\n' });
+      expect(copied('kept=true\\nsarif=true\\nsarif=false\\n')).toEqual({ ended: 0, output: 'sarif=true\n' });
+      expect(copied('sarif=true and more\\n')).toEqual({ ended: 0, output: '' });
+      expect(copied(undefined)).toEqual({ ended: 0, output: '' });
+      expect(copied('sarif=true\\n', 3)).toEqual({ ended: 3, output: '' });
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it('uploads the same results again, at most twice, each only on the error the step before it read', () => {
@@ -834,6 +947,8 @@ describe('vulnerabilities.yml', () => {
       'mise.toml',
       'mise.lock',
       'policy/repositories.ts',
+      'scripts/locked-tools.sh',
+      'scripts/sandbox.sh',
     ]);
     const scanned = jobs.prove?.steps?.find((step) => step.with?.path === 'scanned');
     // The base branch as it is now, not as it was at the pull request's last push, read once by coverage and the same
@@ -852,12 +967,15 @@ describe('vulnerabilities.yml', () => {
     expect(steps[asks]?.run).toContain('proof=$(scripts/check-kind.sh scan)');
     expect(steps[asks - 1]?.with).toEqual({ path: 'change', 'fetch-depth': 2, 'persist-credentials': false });
     expect(jobs.coverage?.outputs?.proof).toBe(expression('steps.proof.outputs.proof'));
-    // The tools whose pins it compares are those the proof's jobs install, and the pnpm coverage lists with.
+    // The tools whose pins it compares are those the proof's jobs install, and the pnpm coverage lists with. Trivy's pin
+    // is a file of its own, any change to which the proof runs on.
     const compared = /^SCAN_TOOLS='(.+)'$/m.exec(readFileSync('scripts/check-kind.sh', 'utf-8'))?.[1] ?? '[]';
     const installed = [jobs.coverage, jobs.prove].flatMap((job) =>
-      (job?.steps ?? []).flatMap((step) => String(step.with?.install_args ?? '').split(' ')),
+      (job?.steps ?? []).flatMap((step) => lockedTools(step) ?? String(step.with?.install_args ?? '').split(' ')),
     );
-    expect(new Set(JSON.parse(compared))).toEqual(new Set([...installed.filter(Boolean), 'pnpm']));
+    expect(installed).toContain('trivy');
+    const locked = installed.filter((tool) => tool && tool !== 'trivy');
+    expect(new Set(JSON.parse(compared))).toEqual(new Set([...locked, 'pnpm']));
   });
 
   it('cancels a pull request’s older proof on a newer push, and no other run', () => {

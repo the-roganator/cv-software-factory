@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -170,17 +170,6 @@ describe("mise's other commands", () => {
     if ('exec' in answer) return answer;
     return { code: answer.code, stdout: Buffer.from(answer.stdout, 'base64').toString() };
   };
-
-  it('names the world’s own pnpm shim for `which`, and the Mac’s for a tool the world does not shim', async () => {
-    const world = World.empty(clock);
-    expect(await text(world, ['which', 'pnpm'])).toEqual({ code: 0, stdout: `${join(world.shimDir(), 'pnpm')}\n` });
-    // The first `sh` on the PATH, as `which` finds it: `/bin/sh` on a Mac, `/usr/bin/sh` on GitHub's Ubuntu.
-    const sh = (process.env.PATH ?? '')
-      .split(':')
-      .map((dir) => join(dir, 'sh'))
-      .find((file) => existsSync(file));
-    expect(await text(world, ['which', 'sh'])).toEqual({ code: 0, stdout: `${sh}\n` });
-  });
 
   it('runs the command `exec` is given, with the PATH as it is', async () => {
     expect(await text(World.empty(clock), ['exec', 'pnpm@12.26.0', '--', 'node', 'coverage.ts', '--x'])).toEqual({

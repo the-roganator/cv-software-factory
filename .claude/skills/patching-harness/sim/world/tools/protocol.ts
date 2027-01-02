@@ -10,7 +10,7 @@
 
 /** A tool's call, as the shim saw it. */
 export interface ToolCall {
-  /** The shim's own name: `docker`, `cosign`, `crane`, `helm`, `mise`, `pnpm`. */
+  /** The shim's own name, one of `SHIMMED`. */
   tool: string;
   args: string[];
   /** The caller's working directory: the fake tools read and write the job's files by path, on the same machine. */
@@ -21,8 +21,6 @@ export interface ToolCall {
   stdin?: string | undefined;
   /** The real binary of each tool the shim stands in front of, found on `PATH` past the shims' folder. */
   real?: Record<string, string> | undefined;
-  /** The folder the shim was run from, as `PATH` named it: where `mise which` finds a shimmed tool. */
-  shims?: string | undefined;
 }
 
 /** The answer: what the tool wrote and how it ended, or a real binary to run instead, with the caller's stdio. */
@@ -55,4 +53,4 @@ export const failed = (code: number, stderr: string): ToolResult => ({
 export const succeeded = (stdout: Buffer | string = '', stderr = ''): ToolResult => ({ code: 0, stdout, stderr });
 
 /** The tools the shims stand in front of, each a file of `shims/`. */
-export const SHIMMED = ['docker', 'cosign', 'crane', 'helm', 'mise', 'pnpm'] as const;
+export const SHIMMED = ['docker', 'cosign', 'crane', 'curl', 'helm', 'mise', 'pnpm', 'trivy'] as const;

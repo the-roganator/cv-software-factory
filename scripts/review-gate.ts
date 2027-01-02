@@ -10,9 +10,7 @@
  *
  * GH_TOKEN reads; CHECKS_TOKEN, the review App's, posts the check, and without it the verdict is said and not posted.
  */
-import { execFile } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { promisify } from 'node:util';
 import { cutPending, type Found, type Judged, readVerdict, verdictBlock } from '../policy/review-verdict.ts';
 import {
   type Annotation,
@@ -47,6 +45,7 @@ import {
   words,
   workflowPin,
 } from './review-routing.ts';
+import { GRACE_MS, installed, runSandboxed, SandboxFailed } from './sandbox.ts';
 
 export { MARTIN, type PullRequest, type Review, type Verdict, verdict } from './review-routing.ts';
 
@@ -470,38 +469,27 @@ async function revisionOf(image: string, digest: string): Promise<string | { rea
   return revision;
 }
 
-const run = promisify(execFile);
-
 /**
- * What cosign is started with: where it is found, and the home it keeps Sigstore's trust root in. It reads public
- * images and public logs, so the step's tokens are not its to hold. On a runner mise's action puts the directory of
- * the cosign `mise.lock` names on PATH itself, ahead of its shims, so cosign needs none of mise's own variables.
+ * Whether cosign verifies an image as signed by `build.yml` on main at a commit: it throws a `SandboxFailed`, with what
+ * cosign said, where it does not. cosign runs in the sandbox (scripts/sandbox.ts), as it reads public images and public
+ * logs, and none of this job's tokens is its to reach; by hand it keeps Sigstore's trust root in the home it is given.
  */
-const cosignEnv = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(
-    ['PATH', 'HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-  );
-
-/** Whether cosign verifies an image as signed by `build.yml` on main at a commit: it throws as `execFile` does. */
 export async function cosignVerify(repo: string, revision: string, reference: string): Promise<void> {
-  await run(
-    'cosign',
-    [
-      'verify',
-      '--certificate-identity',
-      `https://github.com/${repo}/.github/workflows/build.yml@refs/heads/main`,
-      '--certificate-oidc-issuer',
-      'https://token.actions.githubusercontent.com',
-      '--certificate-github-workflow-repository',
-      repo,
-      '--certificate-github-workflow-ref',
-      'refs/heads/main',
-      '--certificate-github-workflow-sha',
-      revision,
-      reference,
-    ],
-    { timeout: COSIGN_TIMEOUT_MS, env: cosignEnv() },
-  );
+  const cosign = installed('cosign');
+  if (!cosign) throw new Answered('cosign is not installed where the gate runs');
+  const identity = [
+    '--certificate-identity',
+    `https://github.com/${repo}/.github/workflows/build.yml@refs/heads/main`,
+    '--certificate-oidc-issuer',
+    'https://token.actions.githubusercontent.com',
+    '--certificate-github-workflow-repository',
+    repo,
+    '--certificate-github-workflow-ref',
+    'refs/heads/main',
+    '--certificate-github-workflow-sha',
+    revision,
+  ];
+  await runSandboxed([cosign, 'verify', ...identity, reference], { timeout: COSIGN_TIMEOUT_MS / 1000 });
 }
 
 /**
@@ -555,18 +543,18 @@ async function verifiedAt(repo: string, revision: string, image: string, digest:
     await cosignVerify(repo, revision, `${image}@${digest}`);
     return revision;
   } catch (error) {
-    const said = error instanceof Error ? error.message : String(error);
+    if (error instanceof Answered) throw error;
+    const [said, timedOut] = error instanceof SandboxFailed ? [error.said, error.timedOut] : [cause(error), false];
     const line = said
-      .split('\n')
+      .split(/[\r\n]+/)
       .find((l) => /error/i.test(l))
-      ?.trim();
-    const killed = typeof error === 'object' && error !== null && 'killed' in error && error.killed === true;
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
-      throw new Answered('cosign is not installed where the gate runs');
-    if (!killed && unsigned(said))
+      ?.trim()
+      .slice(0, 200);
+    // Only cosign's own words refuse: a sandbox that did not start, or ended it at its limit, has not looked.
+    if (!timedOut && unsigned(said))
       return { reason: `cosign does not verify it as signed by build.yml on main${line ? ` (${line})` : ''}` };
     throw new Error(
-      `cosign could not verify ${image}@${short(digest.slice(7))}${killed ? `: no answer in ${COSIGN_TIMEOUT_MS / 1000}s` : line ? ` (${line})` : ''}`,
+      `cosign could not verify ${image}@${short(digest.slice(7))}${timedOut ? `: ${cause(error)}` : ` (${line ?? cause(error)})`}`,
     );
   }
 }
@@ -579,10 +567,10 @@ export const cause = (error: unknown) =>
 const COSIGN_TIMEOUT_MS = 60_000;
 
 /**
- * The most one try at an exact pin's check may take: cosign's limit, and GHCR's reads before it (15 seconds each, the
- * token and the manifest's first, for each of the two digests at once).
+ * The most one try at an exact pin's check may take: cosign's limit, with what its sandbox may take to end it, and
+ * GHCR's reads before it (15 seconds each, the token and the manifest's first, for each of the two digests at once).
  */
-export const PIN_TRY_MS = COSIGN_TIMEOUT_MS + 15_000;
+export const PIN_TRY_MS = COSIGN_TIMEOUT_MS + GRACE_MS + 15_000;
 
 /**
  * How long after the gate starts every try at an exact pin's check has ended: no try starts unless it would end by

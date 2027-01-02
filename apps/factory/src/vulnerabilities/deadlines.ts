@@ -3,15 +3,16 @@
  * run kept, and the run's verdict on them (docs/COMPONENTS/SECURITY-SCANNING.md gives the rules).
  *
  *     node apps/factory/src/vulnerabilities/deadlines.ts <scan's out dir> --checkout <dir> --trivy-pin <Dockerfile>
- *       (--write [--state <default branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]
+ *       (--write [--last <file> --next <file>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]] [--trivy <binary>]
  *
- * `--state` reads the days from the sealed state the last run kept (state.ts), needing SCAN_STATE_KEY and
- * GITHUB_RUN_ID, and seals the next; with none it can open, they come from code scanning's alerts. `--memo` keeps the
- * registries' answers for the day's other runs (memo.ts). The log gives counts alone, never a package or an advisory.
+ * It holds no key. `--last` is the state the last run kept, as `keep-state.ts last` opened it, which gives the days, or
+ * code scanning's alerts where it says there is none; `--next` is where it writes the next, for `keep-state.ts seal`,
+ * and needs GITHUB_RUN_ID. `--memo` keeps the registries' answers for the day's other runs (memo.ts). `summary.md`, in
+ * the out dir, is its step summary. The log gives counts alone, never a package or an advisory.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
@@ -20,6 +21,7 @@ import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
 import { dayText, type Fix, type MoveTag, readFix, type Target, writable } from './fixes.ts';
 import { clusterCopy, type Kind } from './inventory.ts';
+import { type Last, readLast, reason, stateText } from './keep-state.ts';
 import {
   answering,
   firstLine,
@@ -53,6 +55,7 @@ import {
 import { type SealedDay, sealedDay } from './read-moves.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
 import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
+import { type Trivy, trivyOf } from './run-trivy.ts';
 import {
   alertKey,
   type Finding,
@@ -75,21 +78,7 @@ import {
   targetName,
   trivyPin,
 } from './scan.ts';
-import {
-  fixOf,
-  latest,
-  openKept,
-  readKey,
-  readStateFix,
-  realStateApi,
-  STATE_FILE,
-  STATE_KEY,
-  STATE_VERSION,
-  type State,
-  StateError,
-  type StateSeen,
-  seal,
-} from './state.ts';
+import { fixOf, readStateFix, STATE_VERSION, type State, type StateSeen } from './state.ts';
 import { toolVersion } from './versions.ts';
 
 export { compareVersions } from './versions.ts';
@@ -109,10 +98,10 @@ export interface Sources extends Registries {
   /** The scan's alerts: open, dismissed, and closed as fixed. Read only when there is no state to read. */
   alerts(): Promise<Alert[]>;
   /**
-   * The state the last scan kept (state.ts), opened, or why there is none to read: a run that holds no key (a proving
+   * The state the last scan kept (state.ts), opened, or why there is none to read: a run that is given none (a proving
    * run), no run that kept one, or one that does not open. Absent, there is none.
    */
-  state?(): Promise<{ state: State } | { none: string }>;
+  state?(): Promise<Last>;
 }
 
 /** The parts of a finding, or an alert, that a clock is matched by: never its line, its version or its digest. */
@@ -966,26 +955,19 @@ export async function indexVersions(file: string, chart: string): Promise<unknow
   return JSON.parse(read.stdout);
 }
 
-/** What a run that keeps a state reads the last one with: the key, its own run, and the default branch. */
-interface Keeps {
-  key: Buffer;
-  run: string;
-  branch: string;
-}
-
 /**
  * The sources as the workflow has them: npm, Node's index, crane, Trivy on the scan's database, the API. The token is
- * given, never read from the environment, which `main` has taken it out of.
+ * given, never read from the environment, which `main` has taken it out of, and so is the file of the last state.
  */
 export function realSources(
   handoff: Handoff,
   checkout: string,
-  trivyImage: string,
+  trivy: Trivy,
   work: string,
   token?: string,
-  keeps?: Keeps,
+  last?: string,
 ): Sources {
-  const tools = realTools(trivyImage, handoff.cache, work);
+  const tools = realTools(trivy, handoff.cache, work);
   const anonymous = anonymousEnv(work);
   // Read once, outside any retry: a record that cannot be read fails the run with its own cause.
   const apiVersions = apiVersionsOf(checkout);
@@ -1205,27 +1187,7 @@ export function realSources(
       return [...open, ...dismissed, ...fixed];
     },
     async state() {
-      if (!keeps) return { none: 'this run holds no key' };
-      if (!token) throw new Error('no token to read the last state with');
-      const direct = realStateApi(token);
-      const named = (error: unknown) => {
-        const status = Number(/: (\d{3})\b/.exec(error instanceof Error ? error.message : '')?.[1]);
-        return status ? answered("the scan's runs", status) : new Error(`the scan's runs: ${reason(error)}`);
-      };
-      // The API asks again itself on what may pass (`realStateApi`): what reaches here is its last word.
-      const api = {
-        json: (path: string) => direct.json(path).catch((error: unknown) => Promise.reject(named(error))),
-        bytes: (path: string) => direct.bytes(path).catch((error: unknown) => Promise.reject(named(error))),
-      };
-      try {
-        const kept = await latest(api, handoff.repository, keeps.branch, keeps.run);
-        if (!kept) return { none: 'no earlier run kept one that is still there' };
-        return { state: openKept(kept, keeps.key, handoff.repository) };
-      } catch (error) {
-        // A state that does not open is a state lost, never a reason to lose a day: the alerts hold them all.
-        if (error instanceof StateError) return { none: error.message };
-        throw error;
-      }
+      return last ? readLast(last, handoff.repository) : { none: 'this run is given none' };
     },
   };
 }
@@ -1367,13 +1329,6 @@ const answered = (source: string, status: number) =>
     ? new Error(`${source} answered ${status}`)
     : new Permanent(`${source} answered ${status}`);
 
-/** Why a fetch failed: its message, and the cause undici keeps beneath "fetch failed" (ECONNRESET, a TLS error). */
-const reason = (error: unknown) => {
-  const message = firstLine(error);
-  const cause = (error as { cause?: { code?: string; message?: string } } | undefined)?.cause;
-  return cause ? `${message} (${cause.code ?? cause.message ?? 'no cause given'})` : message;
-};
-
 /**
  * Each result's message ended with its fix, in the SARIF the scan wrote and in the comments its excepted alerts are
  * dismissed with (keyed by the message, sarif.ts's `alertKey`): what is uploaded is what was judged.
@@ -1479,7 +1434,7 @@ const faulted = (missed: Missed[], listing: Listing, listed: boolean) =>
   !listed || missed.length + listing.counts.unread > 0;
 
 const USAGE =
-  'Usage: GH_TOKEN=<token> deadlines.ts <scan out dir> --checkout <dir> --trivy-pin <Dockerfile> (--write [--state <branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]\n' +
+  'Usage: GH_TOKEN=<token> deadlines.ts <scan out dir> --checkout <dir> --trivy-pin <Dockerfile> (--write [--last <file> --next <file>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]] [--trivy <binary>]\n' +
   '       deadlines.ts --verdict <scan out dir>';
 
 const optionIn = (args: string[], name: string) => {
@@ -1490,7 +1445,7 @@ const optionIn = (args: string[], name: string) => {
 /** A run's options, or none where they make no run. */
 function optionsOf(args: string[]) {
   const [dir] = args.filter(
-    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|state)$/),
+    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|last|next|trivy)$/),
   );
   const checkout = optionIn(args, '--checkout');
   const pinFile = optionIn(args, '--trivy-pin');
@@ -1499,31 +1454,30 @@ function optionsOf(args: string[]) {
   const memoFile = optionIn(args, '--memo');
   // The day the workflow keyed the file by, so a run that crosses midnight keeps the answers under the key it read.
   const memoDay = optionIn(args, '--memo-day');
-  // The default branch, for a run that keeps a state: it reads the last one kept there, and writes the next.
-  const branch = optionIn(args, '--state');
-  const badState = args.includes('--state') && (!branch || branch.startsWith('--') || !write);
+  // For a run that keeps a state: the last one, as keep-state.ts opened it, and where to write the next.
+  const last = optionIn(args, '--last');
+  const next = optionIn(args, '--next');
+  const trivy = optionIn(args, '--trivy');
+  const keeps = args.includes('--last') || args.includes('--next');
+  const unnamed = (file: string | undefined) => !file || file.startsWith('--');
+  const badState = keeps && (unnamed(last) || unnamed(next) || !write);
+  const badTrivy = args.includes('--trivy') && unnamed(trivy);
   const badMemo =
     (args.includes('--memo') && !memoFile) || (memoDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(memoDay));
-  if (!dir || !checkout || !pinFile || prove === write || badState || badMemo) return undefined;
-  return { dir, checkout, pinFile, prove, write, memoFile, memoDay, branch };
+  if (!dir || !checkout || !pinFile || prove === write || badState || badMemo || badTrivy) return undefined;
+  return { dir, checkout, pinFile, prove, write, memoFile, memoDay, last, next, trivy };
 }
 
 /**
- * What a run that keeps a state keeps it with, or false where it cannot: it stops before anything is read, as a scan
+ * Whether a run is to keep a state it cannot, having no run to bind it to: it stops before anything is read, as a scan
  * with no state to hand on would have the next read the alerts every day, and say nothing.
  */
-function keepsOf(branch: string | undefined, run: string | undefined): Keeps | undefined | false {
-  if (!branch) return undefined;
-  try {
-    if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
-    const keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
-    // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
-    delete process.env[STATE_KEY];
-    return keeps;
-  } catch (error) {
-    console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
-    return false;
-  }
+function cannotKeep(next: string | undefined, run: string | undefined) {
+  if (!next || run) return false;
+  console.error(
+    '::error::The state cannot be kept: GITHUB_RUN_ID names no run to keep the state on. The run fails, and nothing is uploaded.',
+  );
+  return true;
 }
 
 type Assessed = Awaited<ReturnType<typeof assess>>;
@@ -1574,7 +1528,7 @@ export async function main(args: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const { dir, checkout, pinFile, prove, write, memoFile, memoDay } = options;
+  const { dir, checkout, pinFile, prove, write, memoFile, memoDay, last, next } = options;
   const pin = trivyPin(readFileSync(pinFile, 'utf-8'));
   if (!pin?.[1]) {
     console.error(`::error::No Trivy pin in ${pinFile}`);
@@ -1583,12 +1537,12 @@ export async function main(args: string[]): Promise<number> {
   const handoff = JSON.parse(readFileSync(join(dir, 'deadlines.json'), 'utf-8')) as Handoff;
   const run = /^\d+$/.test(process.env.GITHUB_RUN_ID ?? '') ? process.env.GITHUB_RUN_ID : undefined;
   const token = takeToken();
-  const keeps = keepsOf(options.branch, run);
-  if (keeps === false) return 1;
+  if (cannotKeep(next, run)) return 1;
   const work = join(resolve(dir), 'deadlines');
   mkdirSync(work, { recursive: true });
   const now = Date.now();
-  const real = realSources(handoff, checkout, pin[1], mkdtempSync(join(work, 'work-')), token, keeps);
+  const trivy = trivyOf(options.trivy, pin[1]);
+  const real = realSources(handoff, checkout, trivy, mkdtempSync(join(work, 'work-')), token, last);
   const memo = memoFile ? readMemo(memoFile, memoDay ?? dayOf(now)) : undefined;
   const asked: MemoCount = { kept: 0, asked: 0 };
   // The Helm that renders a chart, from this repository's mise.lock, in the key of each rendering kept.
@@ -1660,16 +1614,12 @@ export async function main(args: string[]): Promise<number> {
   if (write) {
     const exceptions = readExceptions(dir);
     const findings = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
-    // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
-    if (keeps) {
+    // The state the next scan and the worker read, before the upload: `stateText` refuses one none could open.
+    if (next) {
       const day = sealedDay(file, list, waits, judged.judged);
       // A sighting not read today is kept after a day some source did not answer: a fault restarts no wait.
       const sighted = judged.sightings.kept(faulted(missed, listing, listed));
-      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, sighted);
-      writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
-      console.log(
-        `State kept for the next run: ${state.findings.length} findings, ${state.sighted.length} releases first seen and the day's ${list.length} moves, sealed.`,
-      );
+      writeFileSync(next, stateText(stateOf(handoff.repository, run ?? '', judged.rows, findings, day, sighted)));
     }
     if (!writeUpload(dir, exceptions, judged, findings, pin[2])) return 1;
     writeFileSync(
@@ -1677,13 +1627,12 @@ export async function main(args: string[]): Promise<number> {
       JSON.stringify({ passes, lines: lines.slice(3), unread: judged.unread, missed } satisfies Saved),
     );
   }
-  if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, stepSummary(judged, lines, missed, table));
+  writeFileSync(join(dir, 'summary.md'), stepSummary(judged, lines, missed, table));
   // A run that writes for the upload fails after it, on the verdict it saved; a proving run fails on none.
   return 0;
 }
 
-/** The excepted alerts the upload carries, read before the state is sealed, so a run without them writes nothing. */
+/** The excepted alerts the upload carries, read before the state is written, so a run without them writes none. */
 interface Exceptions {
   repository: string;
   excepted: Record<string, string>;

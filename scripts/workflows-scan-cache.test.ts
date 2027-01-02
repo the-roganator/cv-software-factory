@@ -63,7 +63,7 @@ describe('the scan’s caches', () => {
       else expect(lookups?.if, job).toBeUndefined();
       expect(lookups?.with?.key, job).toBe(`vulnerabilities-lookups-${expression('steps.day.outputs.day')}`);
       const deadlines = steps(job).find((step) =>
-        step.run?.includes('vulnerabilities/deadlines.ts "$RUNNER_TEMP/scan"'),
+        step.run?.includes('vulnerabilities/deadlines.ts" "$RUNNER_TEMP/scan"'),
       );
       expect(deadlines?.run, job).toContain('--memo "$RUNNER_TEMP/lookups/deadlines.json"');
       // Keyed by the day the cache's key names, so a run that crosses midnight keeps its answers under the key it read.

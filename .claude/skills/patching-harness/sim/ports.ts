@@ -47,6 +47,14 @@ export const ENV = {
    * a speed alone, as Node checks each entry against the file's own bytes.
    */
   compileCache: 'SIM_COMPILE_CACHE',
+  /** The job's own folder, which stands for the runner's machine to the shims of a sandbox (runner/systemd-run.ts). */
+  job: 'SIM_JOB',
+  /** The job's folder that stands for `/opt/factory-tools`, where scripts/locked-tools.sh puts a job's tools. */
+  factoryTools: 'SIM_FACTORY_TOOLS',
+  /** What a sandbox puts back in its command's environment: the preload, the refusing proxy, and git's repositories. */
+  preload: 'SIM_PRELOAD',
+  proxy: 'SIM_PROXY',
+  gitRoot: 'SIM_GIT_ROOT',
 } as const;
 
 /**

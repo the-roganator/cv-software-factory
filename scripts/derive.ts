@@ -1,23 +1,20 @@
 /**
  * The pin step's derivation of moves (apps/runner/src/pins.ts's `writePins`) on a checkout of a commit: the scan
  * (scripts/pins.ts) makes them on the commit it scanned, and the review gate (scripts/moves.ts) makes them again on
- * main's tip and compares. Both run it with this repository's own pnpm and mise, each in an environment of its own with
- * no token, key, script or pnpmfile, so the same move on the same files writes the same bytes in either; a read-only
- * token, where given, goes only on the step's own requests to GitHub's API (`moveTool`).
+ * main's tip and compares. Each asks for it in the sandbox (scripts/derive-in-sandbox.ts).
  *
- * Both make it as of one time and with one set of answers, so a move made later is the same move: as of the scan
- * (`Derivation.asOf`), by which pnpm, Node's and a tool's releases must have waited their seven days, and with the
- * digests the scan was given (`Derivation.asked`), each tag answered as its registry answered the scan, so a tag pushed
- * again since moves nothing the gate makes.
+ * Both make it as of the scan's time (`asOf`), by which pnpm, Node's and a tool's releases must have waited their seven
+ * days, and with the digests the scan was given (`asked`), so the same move on the same files writes the same bytes.
  */
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { refusingNoAnswer } from '../apps/factory/src/vulnerabilities/registry.ts';
 import { lockedPnpm } from '../apps/runner/scripts/install-pnpm.ts';
 import { type Get, type Mise, type Move, pnpmAsOf, pnpmIn, remembering, writePins } from '../apps/runner/src/pins.ts';
 import { exactText } from './move.ts';
+import { installed } from './sandbox.ts';
 
 // Made as of a time and with given answers by the pin step's own helpers (apps/runner/src/pins.ts).
 export { askedKey, PNPM_RELEASE_AGE, pnpmAge, pnpmAsOf } from '../apps/runner/src/pins.ts';
@@ -54,15 +51,17 @@ export const gitBytesIn =
     (await exec('git', gitArgs(dir, args), { ...GIT_LIMITS, encoding: 'buffer' })).stdout;
 
 /**
- * The pnpm the derivation runs: the version this repository's mise.lock holds, which is the runner image's
- * (`install-pnpm.ts`), found by mise from this checkout, and refused unless it says it is that version.
+ * The pnpm the derivation runs: the first on `PATH`, refused unless it says it is the version this repository's
+ * mise.lock holds, which is the runner image's (`install-pnpm.ts`). mise's shim is refused too: it picks a version by
+ * the folder it is run in, and the derivation runs in another.
  */
 export async function pinnedPnpm(root = ROOT): Promise<string> {
   const version = lockedPnpm(readFileSync(join(root, 'mise.lock'), 'utf-8'), 'linux-x64').version;
-  const path = (await exec('mise', ['which', 'pnpm'], { cwd: root, timeout: 60_000 })).stdout.trim();
-  if (!path.startsWith('/') || basename(path) !== 'pnpm') throw new Error(`mise names no pnpm executable: ${path}`);
+  const path = installed('pnpm');
+  if (!path) throw new Error('no pnpm is on PATH');
+  if (basename(realpathSync(path)) === 'mise') throw new Error('pnpm is a shim of mise: run this by `mise exec --`');
   const runs = (await exec(path, ['--version'], { cwd: root, timeout: 60_000 })).stdout.trim();
-  if (runs !== version) throw new Error(`this checkout's pnpm is ${runs}, and its mise.lock holds ${version}`);
+  if (runs !== version) throw new Error(`the pnpm on PATH is ${runs}, and mise.lock holds ${version}`);
   return path;
 }
 
@@ -99,7 +98,7 @@ export interface Derivation {
    * What it is given may name a package a lockfile's move withholds.
    */
   refused?: (move: Move, error: unknown) => void;
-  /** The pnpm to run; this checkout's (`pinnedPnpm`) when not given. */
+  /** The pnpm to run; `pinnedPnpm` when not given. */
   pnpm?: string;
   /** The job's read-only token, for GitHub's API alone (`githubGet`); none, and its requests go without one. */
   token?: string | undefined;

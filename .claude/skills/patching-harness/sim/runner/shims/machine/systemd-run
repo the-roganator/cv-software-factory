@@ -1,0 +1,3 @@
+#!/bin/bash
+# `systemd-run`, in Node (../../systemd-run.ts). It is started with no preload, as its own clock is the Mac's.
+exec node --no-warnings "$(dirname "$0")/../../systemd-run.ts" "$@"

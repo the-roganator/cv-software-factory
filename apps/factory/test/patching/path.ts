@@ -14,9 +14,10 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Derivation } from '../../../../scripts/derive.ts';
+import type { Undone } from '../../../../scripts/derive-in-sandbox.ts';
 import { edit, proveMove } from '../../../../scripts/move.ts';
-import { groupsOf, makeGroup } from '../../../../scripts/pins.ts';
-import { type Move as StepMove, writePins } from '../../../runner/src/pins.ts';
+import { type Derive, groupsOf, makeGroup } from '../../../../scripts/pins.ts';
+import { refusalOf, type Move as StepMove, writePins } from '../../../runner/src/pins.ts';
 import { groupKey, groupOf, madeByStep, PULL_LANES, riding } from '../../src/github/made.ts';
 import { APP_REPOSITORY as APP } from '../../src/repositories.ts';
 import { assess, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
@@ -247,6 +248,21 @@ const deriveIn =
     return new Map(paths.map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
   };
 
+/**
+ * The derivation as the pins job asks for it (scripts/derive-in-sandbox.ts's `derived`): on a checkout of its own,
+ * with each refused move named by its place and in the step's words.
+ */
+const deriveApart =
+  (world: World): Derive =>
+  async ({ moves }) => {
+    const refused: Undone[] = [];
+    const files = await deriveIn(world)(checkedOut(), moves, {
+      refused: (move, error) =>
+        refused.push({ index: moves.indexOf(move), words: (error as Error).message, ...refusalOf(error) }),
+    });
+    return { files, refused, asked: new Map() };
+  };
+
 /** How far one move got, and what each step made of it. */
 export interface Carried {
   /** The scan's move, as `moves.json` gives it to anyone. */
@@ -371,7 +387,7 @@ export async function carry(
   for (const group of groupsOf(read).values()) {
     let made: Awaited<ReturnType<typeof makeGroup>>;
     try {
-      made = await makeGroup(checkedOut(), group, mkdtempSync(join(tmpdir(), 'pins-')), derive, NOW);
+      made = await makeGroup(checkedOut(), group, deriveApart(world), NOW);
     } catch (error) {
       // `strays`: the step wrote a file its moves do not, and nothing of the day is made.
       for (const each of group) Object.assign(of(each.index), { ends: 'refused', refused: (error as Error).message });

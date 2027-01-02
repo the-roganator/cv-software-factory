@@ -99,10 +99,8 @@ describe("the world's shims", () => {
     expect(asked.slice(before)).toEqual(['https://world.sim.invalid/call']);
   });
 
-  it('name the world’s pnpm for `mise which`, which runs the real pnpm for its version', async () => {
+  it('run the real pnpm for its version', async () => {
     world.setGateway({ url: gateway, token: TOKEN });
-    const which = await run(join(world.shimDir(), 'mise'), ['which', 'pnpm']);
-    expect(which).toMatchObject({ code: 0, stdout: `${join(world.shimDir(), 'pnpm')}\n` });
     const shimmed = await run(join(world.shimDir(), 'pnpm'), ['--version']);
     const own = await run('pnpm', ['--version'], { env: { PATH: process.env.PATH ?? '', HOME: home } });
     expect(shimmed).toMatchObject({ code: 0, stdout: own.stdout });

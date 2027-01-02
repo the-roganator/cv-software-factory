@@ -3,7 +3,8 @@
  * from nothing: of the Mac's own it takes the names in `INHERITED` and where mise keeps its tools, and no more. So no
  * token of Martin's or the App's reaches a step unless the workflow passes it, as GitHub's own runner holds none.
  *
- * Nothing a step adds to `PATH` goes before a fake. Whatever a workflow sets goes on top of the rest, but for the
+ * Nothing a step adds to `PATH` goes before a fake, but the job's own locked tools, which are the fakes and the Mac's
+ * tools by other names (../world/tools/locked.ts). Whatever a workflow sets goes on top of the rest, but for the
  * fences, which it cannot move: the preload, the proxies, git's protocols and configuration, and the simulation's own
  * names.
  */
@@ -17,7 +18,7 @@ import { COMPILE_CACHE, ENV } from '../ports.ts';
 export interface ProcessEnvironmentOptions {
   /** The run's folder. */
   root: string;
-  /** The process's `HOME`, a folder of the run's. */
+  /** The process's `HOME`, a folder of the run's, in the job's own. */
   home: string;
   /** First on `PATH`: the world's shims, then the runner's own. */
   shimDirs: string[];
@@ -158,10 +159,17 @@ export function processEnvironment(
   });
   Object.assign(environment, job);
 
+  const jobFolder = dirname(options.home);
+  const factoryTools = join(jobFolder, 'factory-tools');
+  const locked = join(factoryTools, 'bin');
+  const extraPath = options.extraPath ?? [];
+
   const fences: Record<string, string> = {
     PATH: [
+      // First, as GitHub puts them: a tool a job forgot to install is then the world's shim, which no sandbox runs.
+      ...extraPath.filter((folder) => folder === locked),
       ...options.shimDirs,
-      ...(options.extraPath ?? []),
+      ...extraPath.filter((folder) => folder !== locked),
       ...options.toolPaths,
       bin,
       ...SYSTEM_PATH.filter((folder) => !options.toolPaths.includes(folder)),
@@ -172,6 +180,11 @@ export function processEnvironment(
     [ENV.token]: options.token,
     [ENV.clockOffset]: String(Math.round(options.clockOffsetMs)),
     [ENV.compileCache]: COMPILE_CACHE,
+    [ENV.job]: jobFolder,
+    [ENV.factoryTools]: factoryTools,
+    [ENV.preload]: options.preload,
+    [ENV.proxy]: options.proxy,
+    [ENV.gitRoot]: options.gitRoot,
     GIT_ALLOW_PROTOCOL: 'file',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: gitConfig,

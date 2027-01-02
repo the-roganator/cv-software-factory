@@ -1,0 +1,8 @@
+#!/bin/bash
+# The processor of GitHub's ubuntu-24.04 runners, for the two scripts alone: every other tool is told the Mac's own.
+if [ "$*" = -m ]; then
+  echo x86_64
+else
+  echo "uname: the simulation answers \`uname -m\` alone, not \`uname $*\`" >&2
+  exit 1
+fi

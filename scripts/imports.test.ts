@@ -50,6 +50,9 @@ const ENTRIES = [
   'scripts/moves.ts',
   'scripts/pins.ts',
   'scripts/review-gate.ts',
+  // The programs moves.ts and pins.ts run in the sandbox (scripts/sandbox.ts), named there and not imported to be run.
+  'scripts/sides.ts',
+  'scripts/derive-in-sandbox.ts',
   'apps/factory/src/vulnerabilities/deadlines.ts',
 ];
 
@@ -210,12 +213,15 @@ function brokenIn(files: Record<string, string>): string[] {
 describe('the review gate’s scripts load Node’s own modules and this repository’s files, and nothing else', () => {
   const real = closure(ROOT, ENTRIES, sourcesOf(ROOT));
 
-  it('holds for scripts/moves.ts, scripts/pins.ts and scripts/review-gate.ts, and everything they import', () => {
+  it('holds for each of them, and everything they import', () => {
     expect(real.broken).toEqual([]);
-    // The walk went somewhere: the modules the four are known to load are among those it read.
+    // The walk went somewhere: the modules they are known to load are among those it read.
     expect(real.files).toEqual(
       expect.arrayContaining([
         ...ENTRIES,
+        'scripts/derive.ts',
+        'scripts/read-checkout.ts',
+        'scripts/sandbox.ts',
         'scripts/scan-key.ts',
         'scripts/move.ts',
         'apps/runner/src/pins.ts',

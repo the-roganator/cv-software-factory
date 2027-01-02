@@ -1,4 +1,4 @@
-# Test 28 and every test that stands on an image's or a chart's fix: a reset deletes the scan's state, so the content of every fix is first seen at the next scan and waits its seven days. With the repository variable SCRATCH_CONTENT_SEEN_DAYS_AGO set, the scan writes each such sighting in its state as that many days old, so the scan after it lists the moves, and the waits in that run's sealed day and moves.json moved back the same; unset, the step does not run. The step holds the scan's key, to seal the state again, so the workflows' test of which steps hold it names this one.
+# Test 28 and every test that stands on an image's or a chart's fix: a reset deletes the scan's state, so the content of every fix is first seen at the next scan and waits its seven days. With the repository variable SCRATCH_CONTENT_SEEN_DAYS_AGO set, the scan writes each such sighting in its state as that many days old, so the scan after it lists the moves, and the waits in that run's sealed day and moves.json moved back the same; unset, the step does not run. The step holds the scan's key, to seal the state again, so the workflows' test of which steps hold it is told of this one, by 95-the-scan-step-that-holds-the-key.
 diff --git a/.github/workflows/vulnerabilities.yml b/.github/workflows/vulnerabilities.yml
 index cbfc9071..f1d3bd70 100644
 --- a/.github/workflows/vulnerabilities.yml
@@ -20,7 +20,7 @@ index cbfc9071..f1d3bd70 100644
 +          SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
 +          DAYS: ${{ vars.SCRATCH_CONTENT_SEEN_DAYS_AGO }}
 +        run: |
-+          node --input-type=module - "$RUNNER_TEMP/scan/state.sealed" "$RUNNER_TEMP/scan/moves.json" <<'JS'
++          node --input-type=module - "$RUNNER_TEMP/state.sealed" "$RUNNER_TEMP/scan/moves.json" <<'JS'
 +          import { readFileSync, writeFileSync } from 'node:fs';
 +          import { resolve } from 'node:path';
 +          import { pathToFileURL } from 'node:url';
@@ -72,26 +72,3 @@ index cbfc9071..f1d3bd70 100644
        # The moves, as the log printed them: their public view. The GitHub worker reads the sealed state, never this.
        - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
          timeout-minutes: 5
-diff --git a/scripts/workflows.test.ts b/scripts/workflows.test.ts
-index c7954a85..d0dba1e8 100644
---- a/scripts/workflows.test.ts
-+++ b/scripts/workflows.test.ts
-@@ -239,7 +239,9 @@ describe('every workflow', () => {
-     expect(job.steps?.[0]?.run).toContain('The scan runs only on a push to the default branch');
-     expect(job.env).toBeUndefined();
-     const steps = job.steps ?? [];
--    const given = steps.filter((step) => JSON.stringify(step).includes('secrets.'));
-+    // The scratch copies' own step, for the patching tests, holds the key too, to seal again the state it puts back.
-+    const scratch = 'Put the state’s sightings back for the patching tests';
-+    const given = steps.filter((step) => step.name !== scratch && JSON.stringify(step).includes('secrets.'));
-     expect(given).toHaveLength(1);
-     expect(given[0]?.env?.[SCAN_STATE_ENVIRONMENT.key]).toBe(expression(`secrets.${SCAN_STATE_ENVIRONMENT.key}`));
-     // That step runs one script of this repository's, from the sparse copy at the workflow's commit; the scanned
-@@ -253,6 +255,7 @@ describe('every workflow', () => {
-     expect(own?.with?.['sparse-checkout-cone-mode']).toBe(false);
-     for (const step of steps) {
-       if (step.uses?.startsWith('actions/checkout@')) expect(step.with?.['persist-credentials'], step.name).toBe(false);
-+      if (step.name === scratch) continue;
-       for (const [, script] of (step.run ?? '').matchAll(/\bnode\s+(\S+)/g))
-         expect(script, step.name).toMatch(/^factory\/apps\/factory\/src\/vulnerabilities\//);
-       expect(step.run ?? '', step.name).not.toMatch(/(^|[\s;&|(])(\.\/)?scanned\/\S*(\s|$)/m);

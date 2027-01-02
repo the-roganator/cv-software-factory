@@ -1,0 +1,17 @@
+#!/bin/bash
+# `chown`: the real one to a user by its number, the Mac's own. To the sandbox's user, which the Mac has none of, it
+# holds that the user was made and each path is there, and changes nothing: every file stays the Mac's user's.
+set -euo pipefail
+if [ "${1:-}" != -R ] || [ "${3:-}" != -- ] || [ $# -lt 4 ]; then
+  echo "chown: the simulation's chown runs as \`chown -R <user>:<group> -- <path>…\` alone" >&2
+  exit 1
+fi
+if [[ "$2" =~ ^[0-9]+:[0-9]+$ ]]; then
+  # Without the `--`: the Mac's takes one after the owner as a path.
+  command -p chown -R "$2" "${@:4}"
+  exit
+fi
+[ -e "$SIM_JOB/users/${2%%:*}" ] || { echo "chown: invalid user: '$2'" >&2; exit 1; }
+for path in "${@:4}"; do
+  [ -e "$path" ] || { echo "chown: cannot access '$path': No such file or directory" >&2; exit 1; }
+done

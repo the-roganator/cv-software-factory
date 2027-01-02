@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.21.1](https://github.com/the-roganator/cv-software-factory/compare/v0.21.0...v0.21.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **egress:** report a tcp:// or named-host check that times out as no answer, not blocked ([#1615](https://github.com/the-roganator/cv-software-factory/issues/1615)) ([00d094b](https://github.com/the-roganator/cv-software-factory/commit/00d094b6375cc2976bb14003c0c1709bb3374a00))
+* **patching:** refuse a move that stops short of its fix, and hold the rules to outcomes ([#1618](https://github.com/the-roganator/cv-software-factory/issues/1618)) ([cacbc48](https://github.com/the-roganator/cv-software-factory/commit/cacbc48b3ab005a9fc8679c726387f44170ad679))
+* **vulnerabilities:** read the operating system's packages of our images ([#1614](https://github.com/the-roganator/cv-software-factory/issues/1614)) ([159f91d](https://github.com/the-roganator/cv-software-factory/commit/159f91d3332b7d77df9cd1f51c8a3e577d93e90a))
+
 ## [0.21.0](https://github.com/the-roganator/cv-software-factory/compare/v0.20.0...v0.21.0) (2027-01-01)
 
 

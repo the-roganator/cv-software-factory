@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import type { Alert } from '../../src/vulnerabilities/alerts.ts';
 import {
@@ -29,6 +29,7 @@ import {
 } from '../../src/vulnerabilities/deadlines.ts';
 import type { Policy } from '../../src/vulnerabilities/exceptions.ts';
 import { type Target, targetText } from '../../src/vulnerabilities/fixes.ts';
+import { main as keeping } from '../../src/vulnerabilities/keep-state.ts';
 import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
 import { dockerfileOf, runtimeStage, UNBUILT_DAYS } from '../../src/vulnerabilities/kinds/image.ts';
 import { k3sLine, k3sReleaseOf } from '../../src/vulnerabilities/kinds/k3s.ts';
@@ -39,7 +40,7 @@ import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';
 import { alertKey, type Finding, fingerprint, merge, messageOf, sarif } from '../../src/vulnerabilities/sarif.ts';
 import { type Handoff, publisherOf, type ReadTarget, type TrivyReport } from '../../src/vulnerabilities/scan.ts';
-import { open, type State, seal } from '../../src/vulnerabilities/state.ts';
+import { newKey, open, readKey, type State, seal } from '../../src/vulnerabilities/state.ts';
 
 /**
  * Each finding's deadline (deadlines.ts), on invented findings, alerts in the shape code scanning's API gives them, and
@@ -1941,6 +1942,98 @@ describe('what the scan starts', () => {
       ).toEqual(['CHART', 'PATH']);
       expect(env).toMatchObject({ CHART: 'a-chart', PATH: process.env.PATH });
     });
+  });
+});
+
+describe('a run that keeps a state, and holds no key', () => {
+  /** A scan that found nothing, as scan.ts hands it on, and the command line that judges it. */
+  function handed() {
+    const dir = mkdtempSync(join(tmpdir(), 'deadlines-run-'));
+    const file = (name: string, text: string) => {
+      writeFileSync(join(dir, name), text);
+      return join(dir, name);
+    };
+    const handoff: Handoff = {
+      repository: REPOSITORY,
+      started: new Date().toISOString(),
+      cache: join(dir, 'cache'),
+      findings: [],
+      excepted: [],
+      targets: [],
+    };
+    file('deadlines.json', JSON.stringify(handoff));
+    file('exceptions.json', JSON.stringify({ repository: REPOSITORY, excepted: {} }));
+    file('vulnerabilities.sarif', JSON.stringify(sarif([], '1.2.3')));
+    const pin = file('Dockerfile', `FROM ghcr.io/aquasecurity/trivy:1.2.3@sha256:${'a'.repeat(64)}\n`);
+    const run = (...args: string[]) => deadlines([dir, '--checkout', dir, '--trivy-pin', pin, ...args]);
+    return { dir, file, run };
+  }
+  const { dir, file, run } = handed();
+  const next = join(dir, 'next.json');
+  let log: MockInstance<typeof console.log>;
+  let error: MockInstance<typeof console.error>;
+  beforeEach(() => {
+    log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('GITHUB_RUN_ID', '200');
+    vi.stubEnv('GH_TOKEN', undefined);
+    vi.stubEnv('SCAN_STATE_KEY', undefined);
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('the network was asked');
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const said = (spy: MockInstance<typeof console.log>) => spy.mock.calls.flat().join('\n');
+
+  it('reads the last state from its file and writes the next, which the step with the key seals', async () => {
+    const day = sealedDay(movesFile([], { repository: REPOSITORY, now: NOW }), [], [], []);
+    const last = file('last.json', JSON.stringify({ state: stateOf(REPOSITORY, '100', [], [], day) }));
+    expect(await run('--write', '--last', last, '--next', next)).toBe(0);
+    expect(said(log)).toContain('Each day read from the state run 100 kept: 0 findings.');
+    expect(readFileSync(join(dir, 'summary.md'), 'utf-8')).toContain('### Findings and deadlines');
+    const key = newKey();
+    const env = { SCAN_STATE_KEY: key, GITHUB_RUN_ID: '200', GITHUB_REPOSITORY: REPOSITORY };
+    expect(await keeping(['seal', next, join(dir, 'state.sealed')], env)).toBe(0);
+    expect(open(readFileSync(join(dir, 'state.sealed')), readKey(key), REPOSITORY, '200')).toMatchObject({
+      run: '200',
+      findings: [],
+    });
+  });
+
+  it('reads the alerts where there is none, and fails where it cannot', async () => {
+    const last = file('last.json', JSON.stringify({ state: null, none: 'no earlier run kept one' }));
+    expect(await run('--write', '--last', last, '--next', next)).toBe(1);
+    expect(said(log)).toContain('No state to read (no earlier run kept one): each day is read from the alerts.');
+    expect(said(error)).toContain('no token to read code scanning with');
+  });
+
+  it('fails on a file that is no last state, and never reads it as none', async () => {
+    expect(await run('--write', '--last', file('last.json', '{}'), '--next', next)).toBe(1);
+    expect(said(log)).not.toContain('No state to read');
+    expect(said(error)).toContain('neither a state nor why there is none');
+  });
+
+  it('stops before anything is read with no run to keep a state on', async () => {
+    vi.stubEnv('GITHUB_RUN_ID', undefined);
+    expect(await run('--write', '--last', join(dir, 'none.json'), '--next', next)).toBe(1);
+    expect(said(error)).toContain('GITHUB_RUN_ID names no run');
+  });
+
+  it('takes the last state and the next together, and only to write', async () => {
+    const last = join(dir, 'last.json');
+    for (const args of [
+      ['--write', '--last', last],
+      ['--write', '--next', next],
+      ['--write', '--last', '--next', next],
+      ['--prove', '--last', last, '--next', next],
+      ['--write', '--trivy'],
+    ])
+      expect(await run(...args), args.join(' ')).toBe(2);
   });
 });
 

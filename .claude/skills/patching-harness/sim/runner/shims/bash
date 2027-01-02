@@ -1,0 +1,30 @@
+#!/bin/bash
+# The runner's `bash`: the Mac's, but for the two scripts of a job that holds a secret (`scripts/locked-tools.sh`,
+# `scripts/sandbox.sh`), whose own code runs with the machine they are written for stood in for. `/opt/factory-tools`,
+# which the Mac's user cannot make, is the job's own folder (SIM_FACTORY_TOOLS), written into a copy of the script that
+# sits in a folder like its checkout's; and what they call of the machine's is `machine/`'s first, for them alone.
+case "${1:-}" in
+  scripts/locked-tools.sh | scripts/sandbox.sh | */scripts/locked-tools.sh | */scripts/sandbox.sh) ;;
+  *) exec /bin/bash "$@" ;;
+esac
+set -euo pipefail
+if [ -z "${SIM_JOB:-}" ] || [ -z "${SIM_FACTORY_TOOLS:-}" ]; then
+  echo "bash: $1 runs in a simulated job alone" >&2
+  exit 1
+fi
+script="$1"
+shift
+root="$(cd "$(dirname "$script")/.." && pwd)"
+copy="$(mktemp -d "$SIM_JOB/script-XXXXXX")"
+trap 'rm -rf "$copy"' EXIT
+mkdir "$copy/scripts"
+for entry in "$root"/* "$root/.devcontainer"; do
+  [ ! -e "$entry" ] || [ "$entry" = "$root/scripts" ] || ln -s "$entry" "$copy/"
+done
+name="$(basename "$script")"
+sed "s|/opt/factory-tools|$SIM_FACTORY_TOOLS|g" "$script" > "$copy/scripts/$name"
+PATH="$(cd "$(dirname "$0")" && pwd)/machine:$PATH"
+export PATH
+status=0
+/bin/bash "$copy/scripts/$name" "$@" || status=$?
+exit "$status"

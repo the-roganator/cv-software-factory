@@ -102,13 +102,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [static, tests, zap, node, crane, review, scan, graph, platform]
+        job: [static, tests, zap, node, crane, graph, platform]
         include:
           - job: static
             tools: node pnpm kustomize
           - job: tests
             tools: node pnpm kustomize step promtool yq crane
-          # ZAP's job, and review.yml's move job, which runs main's code with mise's pnpm.
+          # check.yml's jobs that run the console or the senses in a browser, and ZAP's.
           - job: zap
             tools: node pnpm
           # Node alone, for the workflows that run one script: pull-request.yml, drift-check.yml and the rest.
@@ -118,13 +118,6 @@ jobs:
           # check.yml's and build.yml's.
           - job: crane
             tools: crane
-          # Node and cosign, for review.yml, which checks an exact pin's signatures.
-          - job: review
-            tools: node cosign
-          # The daily scan (vulnerabilities.yml): the list, its charts rendered, the SBOMs of ours verified, and the
-          # registries' tags and manifests read.
-          - job: scan
-            tools: node kustomize helm yq cosign crane
           # The copies in GHCR (the images job above): the cluster's list and its charts, and crane, which makes the copies.
           - job: mirror
             tools: node kustomize helm yq crane

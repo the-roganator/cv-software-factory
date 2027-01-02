@@ -1,0 +1,19 @@
+#!/bin/bash
+# sudo as the two scripts call it: the command as the Mac's user, with none of the caller's environment but what
+# `--preserve-env` names, as the real one gives it, and the simulation's own names.
+set -euo pipefail
+kept=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) shift ;;
+    --preserve-env=*) IFS=, read -r -a kept <<< "${1#*=}"; shift ;;
+    --) shift; break ;;
+    -*) echo "sudo: the simulation's sudo takes no $1 from these scripts" >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+environment=("PATH=$PATH")
+for name in "${!SIM_@}" ${kept[@]+"${kept[@]}"}; do
+  [ -z "${!name+set}" ] || environment+=("$name=${!name}")
+done
+exec /usr/bin/env -i "${environment[@]}" "$@"

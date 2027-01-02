@@ -1,0 +1,6 @@
+#!/bin/bash
+# `id`, where a user of the runner's that `useradd` made is one of the job's own: the Mac has none.
+case "${1:-}" in
+  '' | -*) command -p id "$@" ;;
+  *) [ -e "$SIM_JOB/users/$1" ] || { echo "id: '$1': no such user" >&2; exit 1; } ;;
+esac

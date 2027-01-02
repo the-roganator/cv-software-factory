@@ -459,14 +459,19 @@ describe("the review gate's workflows", () => {
     expect(gate).not.toMatch(/inputs/);
     // The gate's modules, and nothing of the pull request's, from main's sparse checkout; cosign for an exact pin.
     expect(gate).toMatch(
-      /sparse-checkout: \|\n {12}mise\.toml\n {12}mise\.lock\n {12}scripts\/review-gate\.ts\n {12}scripts\/review-routing\.ts\n {12}apps\/factory\/src\/repositories\.ts\n {12}policy\/branches\.ts\n {12}policy\/repositories\.ts\n {12}policy\/review-verdict\.ts\n/,
+      /sparse-checkout: \|\n {12}mise\.toml\n {12}mise\.lock\n {12}scripts\/review-gate\.ts\n {12}scripts\/review-routing\.ts\n {12}apps\/factory\/src\/repositories\.ts\n {12}policy\/branches\.ts\n {12}policy\/repositories\.ts\n {12}policy\/review-verdict\.ts\n {12}policy\/reviews\.ts\n {12}scripts\/locked-tools\.sh\n {12}scripts\/sandbox\.sh\n {12}scripts\/sandbox\.ts\n/,
     );
-    expect(gate).toContain('install_args: node cosign');
+    expect(gate).toContain('run: scripts/locked-tools.sh node cosign\n');
   });
 
   it('check out every module the gate imports', () => {
     // Everything the gate's files import beyond Node is in the sparse checkout, so main's copy runs whole.
-    for (const file of ['scripts/review-gate.ts', 'scripts/review-routing.ts', 'policy/review-verdict.ts']) {
+    for (const file of [
+      'scripts/review-gate.ts',
+      'scripts/review-routing.ts',
+      'scripts/sandbox.ts',
+      'policy/review-verdict.ts',
+    ]) {
       for (const [, path] of readFileSync(file, 'utf-8').matchAll(/^(?:import|export) [^;]*? from '(\.[^']+)';$/gms)) {
         const resolved = new URL(path ?? '', new URL(file, 'file:///r/')).pathname.slice(3);
         expect(gate).toContain(`            ${resolved}\n`);
@@ -1290,6 +1295,8 @@ describe('trying a check that could not be made again', () => {
       chmodSync(join(dir, 'cosign'), 0o755);
       vi.stubEnv('PATH', `${dir}${delimiter}${process.env.PATH ?? ''}`);
       vi.stubEnv('HOME', dir);
+      // By hand: in the job it is sandbox.sh that gives it an environment (scripts/sandbox.test.ts).
+      vi.stubEnv('GITHUB_ACTIONS', '');
       vi.stubEnv('GH_TOKEN', 'the-job-token');
       vi.stubEnv('CHECKS_TOKEN', 'the-app-token');
       vi.stubEnv('ACTIONS_RUNTIME_TOKEN', 'the-runner-token');

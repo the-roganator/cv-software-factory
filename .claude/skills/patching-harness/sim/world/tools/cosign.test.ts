@@ -2,9 +2,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { realTools } from '../../../../../../apps/factory/src/vulnerabilities/scan.ts';
 import { cosignVerify, unsigned } from '../../../../../../scripts/review-gate.ts';
+import type { SandboxFailed } from '../../../../../../scripts/sandbox.ts';
 import { FAULTS } from '../faults.ts';
 import { World } from '../world.ts';
 import { ACTIONS_ISSUER, cosign, signerOnMain } from './cosign.ts';
@@ -183,12 +184,15 @@ describe('cosign, run by the real code', () => {
       `#!/bin/sh\nunset NODE_OPTIONS\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"\n`,
     );
     chmodSync(join(bin, 'cosign'), 0o755);
+    // By hand, where the gate starts cosign itself: a job's sandbox is ../../runner/sandbox.test.ts's.
+    vi.stubEnv('GITHUB_ACTIONS', '');
     path = process.env.PATH;
     process.env.PATH = `${bin}:${path ?? ''}`;
   });
 
   afterAll(() => {
     process.env.PATH = path;
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -205,6 +209,6 @@ describe('cosign, run by the real code', () => {
     const { made } = world();
     await expect(cosignVerify(REPO, SHA, `${IMAGE}@${made.digest}`)).resolves.toBeUndefined();
     const refused = await cosignVerify(REPO, 'c'.repeat(40), `${IMAGE}@${made.digest}`).catch((e: unknown) => e);
-    expect(unsigned((refused as Error).message)).toBe(true);
+    expect(unsigned((refused as SandboxFailed).said)).toBe(true);
   });
 });

@@ -47,13 +47,19 @@ export const ROWS: readonly Row[] = [
   {
     what: 'the gate and the pin step',
     files: [
-      'scripts/{review-routing,review-gate,move,move-names,moves,pins,derive}.ts',
+      'scripts/{review-routing,review-gate,move,move-names,moves,pins,read-checkout,derive,derive-in-sandbox,sides,scan-key}.ts',
       `${FACTORY}/github/pin-branch.ts`,
       `${FACTORY}/patching/move-of.ts`,
       'apps/runner/src/pins.ts',
       '.github/workflows/{review,pull-request}.yml',
     ],
     tests: [...A, 'N3a', 'N4', 'N9', ...B, 'C', '13', 'X1a', 'X1b', '20', 'N8a', 'N8b', 'N8c', '37', 'X2'],
+  },
+  {
+    what: 'the sandbox and the tools of a job that holds a secret',
+    files: ['scripts/sandbox.{sh,ts}', 'scripts/locked-tools.sh'],
+    // Every job that has them: the scan, its pins and the gate's two. 40 is the pin step unanswered, in the sandbox.
+    tests: [...A, ...B, '31', '40', ...APP],
   },
   {
     what: 'what the pin step says of a refusal',

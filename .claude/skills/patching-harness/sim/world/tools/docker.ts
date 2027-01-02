@@ -1,7 +1,8 @@
 /**
  * The fake Docker, as the workflows' steps run it: `docker login` (GHCR's, with the job's token on stdin), and
  * `docker run` of the two images the scan runs, Trivy (trivy.ts) and Syft (syft.ts), with the options the real code
- * gives them. A container's paths are the host's through its mounts (`-v host:container[:ro]`), so the fake tools read
+ * gives them; and `pull`, `create`, `cp` and `rm`, by which scripts/locked-tools.sh takes Trivy's binary out of its
+ * image. A container's paths are the host's through its mounts (`-v host:container[:ro]`), so the fake tools read
  * and write the job's own files, and a read-only mount stays read-only.
  *
  * As a real `docker run` pulls its image before it runs anything, the image must be one the world's registry serves:
@@ -9,10 +10,13 @@
  * job, so an image is pulled once a job (by `RUNNER_TEMP`, which is the job's own) and a registry's fault after that
  * does not reach it. Any other image is refused: the simulation's Docker runs Trivy and Syft alone.
  */
-import { isAbsolute, join, posix } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, posix, resolve } from 'node:path';
 import { parseReference } from '../oci.ts';
 import type { World } from '../world.ts';
 import { worldFetch } from './fetch.ts';
+import { standIn } from './locked.ts';
 import { ociClient } from './oci-client.ts';
 import { failed, succeeded, type ToolCall, type ToolResult } from './protocol.ts';
 import { syft } from './syft.ts';
@@ -157,11 +161,70 @@ function login(call: ToolCall): ToolResult {
   return succeeded('Login Succeeded\n');
 }
 
+/** The containers made and not run, by the world: each one's image, by its id. */
+const created = new WeakMap<World, Map<string, string>>();
+let made = 0;
+
+/** Where Trivy's image has its binary, the one file the simulation's docker copies out of a container. */
+const TRIVY_BINARY = '/usr/local/bin/trivy';
+
+/** `docker pull`, `create`, `cp` and `rm`, as scripts/locked-tools.sh calls them; undefined for any other command. */
+async function copying(world: World, call: ToolCall): Promise<ToolResult | undefined> {
+  const [command, ...rest] = call.args;
+  const args = rest.filter((arg) => arg !== '--quiet');
+  const containers = created.get(world) ?? new Map<string, string>();
+  created.set(world, containers);
+  const job = call.env.RUNNER_TEMP ?? '';
+  const refused = () =>
+    failed(
+      1,
+      `docker: the simulation's docker does not run \`${call.args.join(' ')}\`, only what locked-tools.sh does`,
+    );
+  switch (command) {
+    case 'pull': {
+      const [image = ''] = args;
+      if (args.length !== 1 || toolOf(image) !== 'trivy') return refused();
+      return (await pull(world, image, job)) ?? succeeded(`${image}\n`);
+    }
+    case 'create': {
+      const [pulling, never, image = ''] = args;
+      if (args.length !== 3 || pulling !== '--pull' || never !== 'never' || toolOf(image) !== 'trivy') return refused();
+      if (!pulled.get(world)?.has(`${job}\0${image}`))
+        return failed(1, `Error response from daemon: No such image: ${image}`);
+      const id = createHash('sha256').update(`container ${++made}`).digest('hex');
+      containers.set(id, image);
+      return succeeded(`${id}\n`);
+    }
+    case 'cp': {
+      const [from = '', to = ''] = args;
+      const [id = '', path = ''] = from.split(':');
+      const image = containers.get(id);
+      if (args.length !== 2 || !to) return refused();
+      if (!image) return failed(1, `Error response from daemon: No such container: ${id}`);
+      if (path !== TRIVY_BINARY)
+        return failed(1, `Error response from daemon: Could not find the file ${path} in container ${id}`);
+      const file = resolve(call.cwd, to);
+      if (!existsSync(dirname(file)))
+        return failed(1, `invalid output path: directory "${dirname(file)}" does not exist`);
+      writeFileSync(file, standIn(world, call, { name: 'trivy', from: image }), { mode: 0o755 });
+      return succeeded();
+    }
+    case 'rm': {
+      const [id = ''] = args;
+      if (args.length !== 1) return refused();
+      return containers.delete(id) ? succeeded(`${id}\n`) : failed(1, `Error: No such container: ${id}`);
+    }
+    default:
+      return undefined;
+  }
+}
+
 export async function docker(world: World, call: ToolCall): Promise<ToolResult> {
   const [command, ...rest] = call.args;
   if (command === 'login') return login(call);
-  if (command !== 'run')
-    return failed(1, `docker: the simulation's docker runs only \`login\` and \`run\`, not \`${call.args.join(' ')}\``);
+  const copied = await copying(world, call);
+  if (copied) return copied;
+  if (command !== 'run') return failed(1, `docker: the simulation's docker does not run \`${call.args.join(' ')}\``);
   const run = parseRun(rest, call.cwd, call.env);
   if (typeof run === 'string') return failed(125, `docker: ${run}`);
   const tool = toolOf(run.image);

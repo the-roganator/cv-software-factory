@@ -263,6 +263,7 @@ describe('the set-ups written on this checkout’s own code', { timeout: 30_000 
     '28-content-seen-days-ago',
     '37-a-staged-advisory',
     '95-dependabot-keeps-postgres',
+    '95-the-scan-step-that-holds-the-key',
   ];
   it.each(OWN)('%s applies', (name) => {
     const patch = join(import.meta.dirname, `../staged/factory/${name}.patch`);

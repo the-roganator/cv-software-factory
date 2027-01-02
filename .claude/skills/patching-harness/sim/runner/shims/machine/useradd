@@ -1,0 +1,15 @@
+#!/bin/bash
+# `useradd`, which makes a user for the job alone, for `id`, `chown` and `systemd-run` here to know: none on the Mac.
+set -euo pipefail
+name=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --system | --no-create-home) shift ;;
+    --shell) shift 2 ;;
+    -*) echo "useradd: the simulation's useradd takes no $1" >&2; exit 2 ;;
+    *) name="$1"; shift ;;
+  esac
+done
+[ -n "$name" ] || { echo "useradd: no user named" >&2; exit 2; }
+mkdir -p "$SIM_JOB/users"
+: > "$SIM_JOB/users/$name"

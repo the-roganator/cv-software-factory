@@ -82,7 +82,10 @@ export function packslipSubjects(bundle: string): Map<string, string> {
   );
 }
 
-/** A workflow with every `jdx/mise-action` step's `version` moved from one release to another. */
+/**
+ * A workflow with every `jdx/mise-action` step's `version` moved from one release to another. A job whose tools
+ * scripts/locked-tools.sh installs names none: that script reads the dev container's.
+ */
 export function workflowMoved(text: string, from: string, to: string): string {
   return text
     .split(/\n(?= +- )/)

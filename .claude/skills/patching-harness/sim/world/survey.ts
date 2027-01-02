@@ -1,7 +1,7 @@
 /**
  * What the real steps reach, written down: every host the scan, its deadlines, the pin step, its derivation, the moves
- * and the review gate ask by HTTP, every process they and the workflow steps that run them start, and every action
- * those workflows use, each with who answers it in the simulation.
+ * and the review gate ask by HTTP, by themselves or in a sandbox (scripts/sandbox.sh), every process they and the
+ * workflow steps that run them start, and every action those workflows use, each with who answers it in the simulation.
  *
  * survey.test.ts holds it to the sources, so a change to the scan or the gate that reaches something new is caught in a
  * second, before a scenario meets a refusal it cannot explain.
@@ -47,7 +47,7 @@ export const HOSTS: readonly HostEntry[] = [
     reachedBy: [
       'apps/factory/src/vulnerabilities/alerts.ts realApi: code scanning alerts, GET by page (as many as `Link: rel="last"` names, eight at once) and PATCH',
       'apps/factory/src/vulnerabilities/deadlines.ts realSources.alerts: realApi, open, dismissed and fixed alerts',
-      "apps/factory/src/vulnerabilities/state.ts realStateApi: the scan's runs and their artifacts, and an artifact's `zip` (GitHub redirects that one to its storage)",
+      "apps/factory/src/vulnerabilities/state.ts realStateApi, for keep-state.ts `last` and the gate: the scan's runs and their artifacts, and an artifact's `zip` (GitHub redirects that one to its storage)",
       'scripts/review-gate.ts api (apiUrl): the pull request, its files and reviews, compare, checks, runs and artifacts, labels, and the check it posts',
       'scripts/moves.ts mergeOf and the rest, through review-gate.ts: compare, the scan day of each repository',
       "scripts/derive.ts githubGet: puts the job's token on this host's requests alone",
@@ -86,11 +86,12 @@ export const HOSTS: readonly HostEntry[] = [
     named: 'source',
     paths: '/<owner>/<repo>.git, by git',
     reachedBy: [
-      "scripts/moves.ts sides: `git fetch --quiet --depth=<1|2> --no-tags https://github.com/<repo>.git <shas…>`, through scripts/derive.ts's gitIn",
+      "scripts/sides.ts readSides, for moves.ts: `git fetch --quiet --depth=<1|2> --no-tags https://github.com/<repo>.git <shas…>`, through scripts/derive.ts's gitIn",
+      'scripts/derive-in-sandbox.ts checkedOut, for moves.ts and pins.ts: `git fetch --quiet --depth=1 --no-tags https://github.com/<repo>.git <commit>`',
       'actions/checkout in every job, done by the runner',
     ],
     answeredBy: 'github',
-    why: "The fake GitHub's bare repositories, reached by `url.file://<run>/git/.insteadOf=https://github.com/` in `GIT_CONFIG_COUNT` with `GIT_ALLOW_PROTOCOL=file`: git's request goes around fetch and the gateway, so the rewrite is what keeps it off the network.",
+    why: "The fake GitHub's bare repositories, reached by `url.file://<run>/git/.insteadOf=https://github.com/` in `GIT_CONFIG_COUNT`, or in a sandbox in the file `GIT_CONFIG_GLOBAL` names, with `GIT_ALLOW_PROTOCOL=file`: git's request goes around fetch and the gateway, so the rewrite is what keeps it off the network.",
   },
   {
     host: 'nodejs.org',
@@ -169,6 +170,14 @@ export const HOSTS: readonly HostEntry[] = [
     ],
     answeredBy: 'world',
     why: "Each chart repository the world's data holds (`WorldData.charts`, hosts/charts.ts): GitHub Pages' hosts in the two checkouts (argoproj.github.io, grafana-community.github.io, kyverno.github.io, open-telemetry.github.io, prometheus-community.github.io). An index's chart URLs are given in the gateway's path form, so Helm follows them there.",
+  },
+  {
+    host: "<the host of a locked tool's download>",
+    named: 'checkout',
+    paths: "the linux-x64 download mise.lock names of each tool, and mise's own by .devcontainer/Dockerfile's version",
+    reachedBy: ['scripts/locked-tools.sh fetch, by curl: github.com, nodejs.org and get.helm.sh'],
+    answeredBy: 'world',
+    why: "The world's curl (tools/locked.ts) answers each with an archive of the real one's shape that holds a stand-in, and the real download's checksum where the world has it. A URL it does not know is refused.",
   },
   {
     host: 'token.actions.githubusercontent.com',
@@ -276,24 +285,11 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     answeredBy: 'shim',
     spawnedBy: [
       {
-        file: 'apps/factory/src/vulnerabilities/scan.ts',
-        where: 'realTools.trivy: Trivy in its pinned image, its report written to /out and read back',
-        called: [
-          'run --rm -e DOCKER_CONFIG=/docker -v <$DOCKER_CONFIG or ~/.docker>:/docker:ro -v <cache>:/cache -v <out>:/out [-v <src>:/src:ro] <trivy image> <image|fs|sbom|rootfs> --cache-dir /cache --skip-db-update --skip-java-db-update --quiet --timeout 20m --format json --output /out/report-<n>.json <the rest>',
-          'the rest, for an image (analysed): --scanners vuln --list-all-pkgs --image-src remote [--platform linux/amd64] -- <reference>',
-          'the rest, for a lockfile: --scanners vuln --include-dev-deps --list-all-pkgs /src',
-          'the rest, for an SBOM: --scanners vuln --list-all-pkgs /src/sbom.spdx.json',
-          'the rest, for deadlines.ts realSources.image: --scanners vuln --image-src remote -- <reference> (no --list-all-pkgs)',
-          "the rest, for deadlines.ts realSources.tool, a tool's unpacked download: rootfs … --scanners vuln /src",
-        ],
-      },
-      {
-        file: 'apps/factory/src/vulnerabilities/scan.ts',
+        file: 'apps/factory/src/vulnerabilities/run-trivy.ts',
         where:
-          "databases: the advisory databases pulled into the cache, then db/metadata.json read for the main one's age",
+          "trivyRun given no binary, as only a run by hand gives none: scan.ts's realTools.trivy and databases, as `trivy` below has them",
         called: [
-          'run --rm -e DOCKER_CONFIG=/docker -v <docker config>:/docker:ro -v <cache>:/cache <trivy image> image --cache-dir /cache --quiet --download-db-only --db-repository ghcr.io/aquasecurity/trivy-db:2',
-          'run --rm -e DOCKER_CONFIG=/docker -v <docker config>:/docker:ro -v <cache>:/cache <trivy image> image --cache-dir /cache --quiet --download-java-db-only --java-db-repository ghcr.io/aquasecurity/trivy-java-db:1',
+          'run --rm -e DOCKER_CONFIG=/docker -v <$DOCKER_CONFIG or ~/.docker>:/docker:ro -v <cache>:/cache [-v <out>:/out] [-v <src>:/src:ro] <trivy image> <the arguments>',
         ],
       },
       {
@@ -321,11 +317,40 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       },
     ],
     steps: [
-      'vulnerabilities.yml scan "Sign in to GHCR": docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"',
-      'vulnerabilities.yml prove "Sign in to GHCR": the same',
+      'scripts/locked-tools.sh trivy (scan, prove): pull --quiet <trivy image>; create --pull never <trivy image>; cp --quiet <container>:/usr/local/bin/trivy <file>; rm <container>',
     ],
-    subcommands: ['run', 'login'],
-    why: "Docker here runs Trivy and Syft alone, which the world fakes in-process (tools/docker.ts, trivy.ts, syft.ts) by the image and arguments; `login` writes the Docker config crane's job reads GHCR with.",
+    subcommands: ['run', 'pull', 'create', 'cp', 'rm'],
+    why: "Docker here runs Trivy and Syft alone, which the world fakes in-process (tools/docker.ts, trivy.ts, syft.ts) by the image and arguments, and gives Trivy's binary out of its image, a stand-in (tools/locked.ts). No sandbox has a Docker.",
+  },
+  trivy: {
+    answeredBy: 'shim',
+    spawnedBy: [],
+    dynamic: [
+      {
+        file: 'apps/factory/src/vulnerabilities/run-trivy.ts',
+        argument: 'trivy.binary',
+        why: 'trivyRun, given the binary locked-tools.sh installed (`--trivy`), as scan and prove give it, in the sandbox: PATH, HOME and DOCKER_CONFIG alone in its environment, and every path the real one',
+      },
+    ],
+    steps: [
+      'scan.ts realTools.trivy: <image|fs|sbom|rootfs> --cache-dir <cache> --skip-db-update --skip-java-db-update --quiet --timeout 20m --format json --output <out>/report-<n>.json <the rest>',
+      'the rest, for an image (analysed): --scanners vuln --list-all-pkgs --image-src remote [--platform linux/amd64] -- <reference>',
+      'the rest, for a lockfile: --scanners vuln --include-dev-deps --list-all-pkgs <src>',
+      'the rest, for an SBOM: --scanners vuln --list-all-pkgs <src>/sbom.spdx.json',
+      'the rest, for deadlines.ts realSources.image: --scanners vuln --image-src remote -- <reference> (no --list-all-pkgs)',
+      "the rest, for deadlines.ts realSources.tool, a tool's unpacked download: rootfs … --scanners vuln <src>",
+      'scan.ts databases: image --cache-dir <cache> --quiet --download-db-only --db-repository ghcr.io/aquasecurity/trivy-db:2, and the same for --download-java-db-only, before db/metadata.json is read for its age',
+    ],
+    subcommands: ['image', 'fs', 'sbom', 'rootfs'],
+    why: "The same fake as the image's (tools/trivy.ts), its paths the machine's own.",
+  },
+  curl: {
+    answeredBy: 'shim',
+    spawnedBy: [],
+    steps: [
+      "scripts/locked-tools.sh fetch: --fail --silent --show-error --location --proto =https --proto-redir =https --retry 5 --retry-all-errors --connect-timeout 20 --max-time 240 --output <file> <mise.lock's download>",
+    ],
+    why: "A locked tool's download, answered with its stand-in (tools/locked.ts), and any other URL refused.",
   },
   cosign: {
     answeredBy: 'shim',
@@ -338,13 +363,12 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
           'verify-attestation --type spdxjson --certificate-identity <signer> --certificate-oidc-issuer https://token.actions.githubusercontent.com <image>',
         ],
       },
+    ],
+    dynamic: [
       {
-        file: 'scripts/review-gate.ts',
-        where: "cosignVerify: an exact pin's image signed by build.yml on main at a commit; it throws as execFile does",
-        called: [
-          'verify --certificate-identity https://github.com/<repo>/.github/workflows/build.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository <repo> --certificate-github-workflow-ref refs/heads/main --certificate-github-workflow-sha <sha> <reference>',
-        ],
-        env: 'PATH and HOME alone (cosignEnv): no SIM_GATEWAY or SIM_TOKEN reaches the shim through its environment',
+        file: 'scripts/sandbox.ts',
+        argument: 'file',
+        why: "runSandboxed, for review-gate.ts's cosignVerify (an exact pin's image signed by build.yml on main at a commit): in a job, bash scripts/sandbox.sh … -- <cosign> verify --certificate-identity https://github.com/<repo>/.github/workflows/build.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository <repo> --certificate-github-workflow-ref refs/heads/main --certificate-github-workflow-sha <sha> <reference>; by hand, cosign itself with PATH and HOME alone. And for its programs, sides.ts and derive.ts, node in the same way",
       },
     ],
     subcommands: ['verify-attestation', 'verify'],
@@ -395,12 +419,6 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       {
         file: 'scripts/derive.ts',
         where:
-          "pinnedPnpm: the pnpm this repository's mise.lock holds, whose folder then goes first on pnpm's and mise's PATH",
-        called: ["which pnpm (cwd: the factory's checkout)"],
-      },
-      {
-        file: 'scripts/derive.ts',
-        where:
           "miseIn, for apps/runner/src/pins.ts moveTool: each platform's download and checksum of a tool's new version written to mise.lock",
         called: ['lock <tool> (cwd: the checkout the moves are made on)'],
         env: 'PATH (the pnpm folder first), HOME, MISE_TRUSTED_CONFIG_PATHS, MISE_YES and CI alone: no SIM_GATEWAY or SIM_TOKEN reaches the shim through its environment',
@@ -410,8 +428,8 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       'vulnerabilities.yml coverage "Compare pnpm\'s list with Trivy\'s SBOM": mise exec "pnpm@$version" -- node …/coverage.ts …',
       'vulnerabilities.yml graph-proof "Make the snapshot and compare it with pnpm\'s list": mise exec "pnpm@$version" -- node …/graph.ts … --prove',
     ],
-    subcommands: ['which', 'lock', 'exec'],
-    why: "`which pnpm` must answer the pnpm shim's own path (its name `pnpm`): derive.ts puts that folder first on PATH, so a real pnpm's folder there would put the real pnpm, with no gateway and no proxy in its environment, ahead of the shim. Its `--version` must say mise.lock's pnpm. `exec` runs the command after `--` with the pnpm shim on PATH. jdx/mise-action, which installs the real tools, is the runner's.",
+    subcommands: ['lock', 'exec'],
+    why: "`exec` runs the command after `--` with the pnpm shim on PATH. A sandbox's mise is locked-tools.sh's, a stand-in that runs this shim. jdx/mise-action, which installs the real tools, is the runner's.",
   },
   pnpm: {
     answeredBy: 'shim',
@@ -440,7 +458,7 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       {
         file: 'scripts/derive.ts',
         argument: 'path',
-        why: "pinnedPnpm: `<mise which pnpm> --version`, which must say mise.lock's version",
+        why: "pinnedPnpm: `<the first pnpm on PATH> --version`, which must say mise.lock's version: in a job the sandbox's, locked-tools.sh's",
       },
       {
         file: 'apps/runner/scripts/install-pnpm.ts',
@@ -449,7 +467,7 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       },
     ],
     subcommands: ['install', 'list', 'update', '--version'],
-    why: "The shim runs the real pnpm with the registry in the gateway's path form (replacing the command line's own `--config.registry`) and a `--config.reference-time` in virtual time where the call gives none.",
+    why: "In a sandbox it is locked-tools.sh's, a stand-in that runs this shim with the Mac's own tools on its PATH, where the real pnpm is. The shim runs the real pnpm with the registry in the gateway's path form (replacing the command line's own `--config.registry`) and a `--config.reference-time` in virtual time where the call gives none.",
   },
   git: {
     answeredBy: 'real',
@@ -471,10 +489,10 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
       },
       {
         file: 'scripts/derive.ts',
-        where: 'gitIn and gitBytesIn, for derive.ts, scripts/pins.ts and scripts/moves.ts',
+        where: 'gitIn and gitBytesIn, for derive.ts, derive-in-sandbox.ts and sides.ts, each run in the sandbox',
         called: [
-          '-C <dir> -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name=pins -c user.email=pins@factory.invalid <init|fetch|rev-parse|merge-tree|cat-file|diff|worktree|reset|clean|add|commit> …',
-          'fetch --quiet --depth=<1|2> --no-tags https://github.com/<repo>.git <shas…> (scripts/moves.ts sides): the one request to a host that goes around fetch',
+          '-C <dir> -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name=pins -c user.email=pins@factory.invalid <init|fetch|checkout|rev-parse|merge-tree|cat-file|diff|reset|clean|add|commit> …',
+          'fetch --quiet --depth=<1|2> --no-tags https://github.com/<repo>.git <shas…> (sides.ts readSides; derive-in-sandbox.ts checkedOut, of one commit): the one request to a host that goes around fetch',
         ],
       },
       {
@@ -506,6 +524,24 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     spawnedBy: [],
     steps: ['vulnerabilities.yml coverage "Whether the proof is needed": scripts/check-kind.sh scan'],
     why: "The change's own script, on its own checkout: `scan` runs git and yq there, and asks GitHub nothing.",
+  },
+  'scripts/locked-tools.sh': {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: [
+      'review.yml move: node pnpm mise; review.yml review: node cosign',
+      'vulnerabilities.yml scan and prove: node kustomize helm yq cosign crane trivy; pins: node pnpm mise',
+    ],
+    why: "The script's own code, through the runner's `bash` (runner/shims/bash), which stands the job's own folder in for /opt/factory-tools and the shims of runner/shims/machine/ in for what the Mac has not. Its downloads are curl's and docker's, above.",
+  },
+  'scripts/sandbox.sh': {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: [
+      'vulnerabilities.yml scan "Scan" and "Deadlines and moves", and prove\'s two: [--read <path>]… [--write <folder>]… [--env <name>]… --timeout 5400 -- node <scan.ts|deadlines.ts> …',
+      'scripts/sandbox.ts startOf, in a job: bash scripts/sandbox.sh [--read <root>] --timeout <s> -- <node sides.ts | node derive-in-sandbox.ts | cosign verify …>',
+    ],
+    why: "The script's own code, as locked-tools.sh's is, its systemd-run answered by the runner (runner/systemd-run.ts).",
   },
   yq: {
     answeredBy: 'real',
@@ -549,7 +585,8 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     answeredBy: 'real',
     spawnedBy: [],
     steps: [
-      'every step that runs a script: node factory/apps/factory/src/vulnerabilities/{coverage,scan,deadlines,alerts,graph}.ts, node scripts/{pins,moves,review-gate}.ts',
+      'every step that runs a script: node factory/apps/factory/src/vulnerabilities/{coverage,keep-state,deadlines --verdict,alerts,upload-again,graph}.ts, node scripts/{pins,moves,review-gate}.ts',
+      'through scripts/sandbox.sh, in scan and prove: node …/{scan,deadlines}.ts; and scripts/{sides,derive}.ts, by sandbox.ts',
       'through mise exec … -- node, in coverage and graph-proof',
     ],
     why: "The real Node, with the runner's preload (`--import`) and the shims first on PATH. The shims run it too (NODE_OPTIONS unset).",
@@ -566,9 +603,9 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     answeredBy: 'runner',
     spawnedBy: [],
     steps: [
-      'vulnerabilities.yml scan "Give the runner Trivy\'s analysis to save": sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trivy"',
+      'scripts/locked-tools.sh: sudo -n install -d …; scripts/sandbox.sh: sudo -n <useradd|chown|systemd-run|find> …',
     ],
-    why: "On GitHub's runner, Trivy's container writes the cache as root. The fake Trivy writes as the simulation's user, so the runner's sudo runs the command as itself.",
+    why: "The simulation's user owns everything a job touches, so the command runs as itself: for the two scripts with the environment the real sudo leaves (runner/shims/machine/sudo).",
   },
   date: {
     answeredBy: 'runner',
@@ -578,12 +615,85 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     ],
     why: 'The real date reads the real clock, and the day it gives keys the caches and the memo of lookups: the runner gives a date that answers in virtual time (SIM_CLOCK_OFFSET_MS).',
   },
-  chown: { answeredBy: 'real', spawnedBy: [], steps: ['through sudo, above'], why: 'Files alone.' },
-  id: { answeredBy: 'real', spawnedBy: [], steps: ['$(id -u):$(id -g), above'], why: 'Reads nothing outside.' },
+  chown: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/sandbox.sh, by sudo'],
+    why: "To a user by its number, the real one; to the sandbox's, a check that the user was made.",
+  },
+  id: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/locked-tools.sh and scripts/sandbox.sh'],
+    why: "The real one, but for whether the sandbox's user is there.",
+  },
+  sha256sum: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/locked-tools.sh'],
+    why: "It holds the checksum locked to the one the world has of the download, as the stand-in's own bytes are not the release's.",
+  },
+  sleep: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/locked-tools.sh'],
+    why: 'No wait: no virtual time passes inside a step.',
+  },
+  'systemd-run': {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/sandbox.sh, by sudo'],
+    why: 'The Mac has no systemd (runner/systemd-run.ts).',
+  },
+  uname: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/locked-tools.sh'],
+    why: "`uname -m` says x86_64, as GitHub's runner, to the two scripts alone.",
+  },
+  useradd: {
+    answeredBy: 'runner',
+    spawnedBy: [],
+    steps: ['scripts/sandbox.sh, by sudo'],
+    why: "The user is the job's own, and none on the Mac.",
+  },
+  base64: {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ['vulnerabilities.yml scan and prove "Sign in to GHCR": the login written as Docker\'s config.json'],
+    why: 'Files and its input alone.',
+  },
+  tr: {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ['vulnerabilities.yml scan and prove "Sign in to GHCR": the login written as Docker\'s config.json'],
+    why: 'Files and its input alone.',
+  },
+  cat: {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ["vulnerabilities.yml scan and prove: a sandboxed step's summary and output, copied once it has ended"],
+    why: 'Files and its input alone.',
+  },
+  grep: {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ["vulnerabilities.yml scan and prove: a sandboxed step's summary and output, copied once it has ended"],
+    why: 'Files and its input alone.',
+  },
+  rm: {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ["vulnerabilities.yml scan and prove: a sandboxed step's summary and output, copied once it has ended"],
+    why: 'Files and its input alone.',
+  },
   mkdir: {
     answeredBy: 'real',
     spawnedBy: [],
-    steps: ['vulnerabilities.yml scan and prove "Take the exceptions from main": mkdir -p factory/policy'],
+    steps: [
+      'vulnerabilities.yml scan and prove "Take the exceptions from main": mkdir -p factory/policy',
+      'and the folders the sandbox writes, and the login\'s: mkdir -p "$RUNNER_TEMP/…"',
+    ],
     why: 'Files alone.',
   },
   cp: {

@@ -1,0 +1,23 @@
+# Test 28's step, which 28-content-seen-days-ago adds to the copies' scan, holds the scan's key, so the workflows' test of which steps hold it is told of it. It is written on that test as the change that gives the key to two steps, one before the tools and one after, leaves it, so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it. The simulation leaves it out, as it runs none of the product's tests.
+diff --git a/scripts/workflows.test.ts b/scripts/workflows.test.ts
+--- a/scripts/workflows.test.ts
++++ b/scripts/workflows.test.ts
+@@ -368,7 +368,9 @@
+     expect(job.steps?.[0]?.run).toContain('The scan runs only on a push to the default branch');
+     expect(job.env).toBeUndefined();
+     const steps = job.steps ?? [];
+-    const given = steps.filter((step) => JSON.stringify(step).includes('secrets.'));
++    // The scratch copies' own step, for the patching tests, holds the key too, to seal again the state it puts back.
++    const scratch = 'Put the state’s sightings back for the patching tests';
++    const given = steps.filter((step) => step.name !== scratch && JSON.stringify(step).includes('secrets.'));
+     // Each runs one script of this repository's, from the sparse copy at the workflow's commit, which starts no tool;
+     // the scanned repository's checkout is data, and no step runs a file of it.
+     expect(given.map((step) => step.run?.trim())).toEqual([
+@@ -397,6 +399,7 @@
+     expect(own?.with?.['sparse-checkout-cone-mode']).toBe(false);
+     for (const step of steps) {
+       if (step.uses?.startsWith('actions/checkout@')) expect(step.with?.['persist-credentials'], step.name).toBe(false);
++      if (step.name === scratch) continue;
+       const runs = lockedTools(step) ? '' : (step.run ?? '');
+       for (const [, script] of runs.matchAll(/\bnode\s+(?:"\$GITHUB_WORKSPACE\/)?(\S+)/g))
+         expect(script, step.name).toMatch(/^factory\/apps\/factory\/src\/vulnerabilities\//);

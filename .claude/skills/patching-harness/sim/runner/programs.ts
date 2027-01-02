@@ -27,6 +27,8 @@ export const PROGRAMS: Record<string, string> = {
   sed: 'system',
   id: 'system',
   jq: 'system',
+  base64: 'system',
+  tr: 'system',
   git: 'system, with file its only protocol and https://github.com/ rewritten to the bare repositories',
   // The Mac's mise tools, first after the shims.
   node: 'mise',
@@ -38,6 +40,22 @@ export const PROGRAMS: Record<string, string> = {
   gh: 'runner shim, `gh api` in Node, answered by the fake GitHub',
   // The world's fake tools, first on PATH.
   docker: 'world shim',
+};
+
+/**
+ * What scripts/locked-tools.sh and scripts/sandbox.sh call of GitHub's runner that the Mac has not, or not alike: the
+ * shims of `shims/machine/`, which the runner's `bash` puts before every other for the two alone. What else they call
+ * (`awk`, `find`, `install`, `realpath`, `tar`…) is the Mac's own, by options both take.
+ */
+export const MACHINE: Record<string, string> = {
+  chown: 'the real one to a number; to a user the Mac has not, nothing but a check that it was made',
+  id: 'the real one, but for whether a user was made',
+  sha256sum: "the world's checksum of a download, held to the one locked",
+  sleep: 'no wait',
+  sudo: 'the command as the Mac’s user, with what `--preserve-env` names of the environment',
+  'systemd-run': 'the command with what `--setenv` gives it, in an empty folder of its own (`systemd-run.ts`)',
+  uname: 'x86_64, as GitHub’s runner is',
+  useradd: 'a user of the job’s alone',
 };
 
 const KEYWORDS = new Set([

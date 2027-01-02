@@ -28,7 +28,7 @@ or by the simulation alone, and why no pass of the harness runs it.
 | Part | What it is |
 |---|---|
 | `github/` | GitHub: repositories as real bare git repositories on disk, and around them pull requests, reviews, checks, labels, issues and comments, the merge queue, rulesets, Actions' runs, jobs and artifacts, code scanning (SARIF in, alerts out), installation tokens, and Dependabot as an actor a scenario drives. REST and GraphQL, as far as the code calls them, each answer in GitHub's own shape. |
-| `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
+| `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads, a job's locked tools) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
 | `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), and an app's run of one test and those beside it (`app-campaign.ts`), each judged by the core; the tests read by a flow of their own, each by rules the core holds (`../core/scripted.ts` names them): batch D's three phases on one reset, 26 among them (`batch-d.ts`, by `phases.ts`), `stale-issue.sh`'s case for 31 (`stale.ts`, by `stale.ts`), 35, 37 and 38, by `../bin/young.ts`'s verdicts (`young.ts`), and 40, a registry that does not answer the pin step (`unanswered.ts`, by `unanswered.ts`); the cases the harness cannot stage, each in a world that changes on demand: 32, an issue a later held target ends (`held-issue.ts`, by `held.ts`), 39, a tool's fix that has waited beside a younger one (`factory-39.test.ts`), and 21's factory side, a target that moves on under its pull request (`moved.ts`, by `moved.ts`); and a factory campaign's opening kept for the next (`opening.ts`). |
@@ -146,20 +146,47 @@ kept until the package changes in the world or the clock reaches its next releas
 by package, the index made again whenever the world puts a new list of them in place. Every Node process the
 simulation starts shares Node's compile cache, which checks each entry against the file's own bytes.
 
+**A job's sandbox.** A job that holds a secret (`scan`, `pins`, `move`, `review`), and `prove`, installs its tools with
+`scripts/locked-tools.sh` and runs each in `scripts/sandbox.sh`. Both scripts run here by their own code, from the
+job's checkout, and only what they call of GitHub's machine is stood in for. The runner's `bash` (`runner/shims/bash`)
+puts a folder of the job's in place of `/opt/factory-tools`, which the Mac's user cannot make, and the shims of
+`runner/shims/machine/` before every other, for these two scripts alone: so `uname` says `x86_64` to the script that
+picks a download, and the Mac's own to every other tool.
+
+- A download (`world/tools/locked.ts`) is an archive of the real one's shape, which holds a stand-in where the tool
+  would be: a script that runs the world's fake (mise, pnpm, Helm, cosign, crane, Trivy) or the Mac's own install of
+  that version (Node, kustomize, yq), or the job's own version where the Mac lacks it. The checksum locked is held to
+  the one the world has of the real download. The world has none of Helm's and mise's, nor of a release it has not
+  recorded, and takes the locked one as right.
+- `systemd-run` (`runner/systemd-run.ts`) starts the command with the variables `--setenv` gives, after a `sudo` that
+  drops what `--preserve-env` does not name, and with the simulation's own: its clock, gateway, preload, proxy and git
+  repositories. So a variable a step forgot is missing as it is on GitHub. The command starts in an empty folder that
+  stands for its private `/tmp`. What it leaves running is killed, at its limit too, which is real time.
+- It refuses, before the command starts, a path of the job's on its command line or in a variable that no `--read` or
+  `--write` names, a tool `locked-tools.sh` did not install, a user nothing made, and a property it does not know.
+
+What this cannot show, and only a run on GitHub can: that the sandbox holds. There is no second user, no namespace and
+no systemd, so a command that looks for a file, a process or a socket it was not given finds it; `--read` keeps nothing
+from being written, and a file's owner never changes. Nor does it show that systemd takes each property, that a real
+download unpacks to a tool that runs on Linux, or that a tool is content with what the sandbox leaves it.
+
 **Toolchain moves.** mise downloads nothing. A job runs the Mac's installs of the versions the baseline pins, and after
-`jdx/mise-action` those its checkout pins, where the Mac has them (`macTools`, `runner/environment.ts`); a run stops at
-its start when the Mac lacks the baseline's Node or pnpm. `mise exec <tool>@<version>` runs the world's shim for a tool
-the world answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of
-that version, put first on `PATH`; a version the Mac lacks fails, naming it, rather than running another in its place
-(`world/tools/mise.ts`). The workflows' only `mise exec` of a version is pnpm's; a move of Node or k3d (14b, 29, 30) is
-made by `mise lock`, which the world answers from its releases, and the steps after it run the tools the job has.
-pnpm's move runs `pnpm self-update`, which fetches the release's tarball from npm whatever the store holds: the world's
-npm serves pnpm's tarballs alone, which the recording keeps, each release of the major a checkout's `packageManager`
-names from it on (`world/record/tarballs.ts`, which adds them to a world already recorded too).
+`jdx/mise-action` (or `locked-tools.sh`, above) those its checkout pins, where the Mac has them (`macTools`,
+`runner/environment.ts`); a run stops at its start when the Mac lacks the baseline's Node or pnpm. `mise exec
+<tool>@<version>` runs the world's shim for a tool the world answers for (pnpm, Helm…), whatever the version, and for
+any other tool (Node, k3d) the Mac's own install of that version, put first on `PATH`; a version the Mac lacks fails,
+naming it, rather than running another in its place (`world/tools/mise.ts`). The workflows' only `mise exec` of a
+version is pnpm's; a move of Node or k3d (14b, 29, 30) is made by `mise lock`, which the world answers from its
+releases, and the steps after it run the tools the job has. In a sandbox mise is run for `mise lock` alone, and pnpm is
+the one `locked-tools.sh` installed. pnpm's move runs `pnpm self-update`, which fetches the release's tarball from npm
+whatever the store holds: the world's npm serves pnpm's tarballs alone, which the recording keeps, each release of the
+major a checkout's `packageManager` names from it on (`world/record/tarballs.ts`, which adds them to a world already
+recorded too).
 
 **Bash.** GitHub's runners have bash 5; this Mac has only `/bin/bash` 3.2, and neither mise nor Homebrew gives it
 another. The runner runs every step on 3.2, and the drift test refuses any step that runs for real (here, or in the
-app's baseline) and uses what bash 4 or 5 added (`runner/bash.ts`), so the steps stay within what both run alike.
+app's baseline), and either script of a job's sandbox, that uses what bash 4 or 5 added (`runner/bash.ts`), so the steps
+stay within what both run alike.
 
 **Environment secrets in a called workflow.** GitHub's documentation for reusable workflows: a job of a called
 workflow that names an `environment` gets that environment's secret only if the caller passes it, by name or with
@@ -259,7 +286,8 @@ time, which a store on the Mac's clock would make nonsense.
 
 **Git.** `github/` keeps repository `owner/name` at `<run>/git/owner/name.git`. A child process reaches it by
 `https://github.com/owner/name` through `GIT_CONFIG_COUNT`'s `url.file://<run>/git/.insteadOf=https://github.com/`, and
-`GIT_ALLOW_PROTOCOL=file`.
+`GIT_ALLOW_PROTOCOL=file`. A command in a sandbox has the same rewrite from the file `GIT_CONFIG_GLOBAL` names, as
+`sandbox.sh` gives it a `GIT_CONFIG_COUNT` of its own.
 
 **Events.** `github/` says what happened as GitHub's webhook events (the payload Actions puts in `GITHUB_EVENT_PATH`):
 `push`, `pull_request`, `pull_request_review`, `merge_group`, `workflow_run`, `workflow_dispatch`, `schedule`. `runner/`

@@ -133,7 +133,6 @@ const call = {
   // Read only for a call that takes it: any other leaves the caller's stdin alone.
   ...(args.includes('--password-stdin') ? { stdin: readFileSync(0).toString('base64') } : {}),
   real: reals,
-  ...(from ? { shims: from } : {}),
 };
 
 type Answer =

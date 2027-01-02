@@ -2,7 +2,7 @@
  * The fake Trivy: what the pinned Trivy image is run for, answered from the world, in Trivy's own report (JSON,
  * SchemaVersion 2, or CycloneDX) and, on a failure, Trivy's own last line, which the scan reads (scan.ts's `isAnswer`
  * and `isRefusal`). It runs inside the fake `docker run` (docker.ts), and reads and writes the job's files through the
- * container's mounts.
+ * container's mounts; or as the binary taken out of the image (locked.ts), on the files themselves (run.ts).
  *
  * Each package it reports is matched against the world's advisories as the scan runs (`findingsFor`), so an advisory a
  * scenario stages is found in whatever holds the package, and a lockfile the pin step rewrote is judged on what it now

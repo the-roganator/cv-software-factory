@@ -1,17 +1,17 @@
 /**
  * The daily scan of one repository (docs/COMPONENTS/SECURITY-SCANNING.md): every item on its list (inventory.ts) read
- * with Trivy, by digest, against an advisory database built within the day, and Node, which Trivy does not see,
- * against Node's own (node.ts); the findings are one SARIF file for code scanning (sarif.ts).
+ * with Trivy, by digest, against an advisory database built within the day, and Node, which Trivy does not see, against
+ * Node's own (node.ts); the findings are one SARIF file (sarif.ts).
  *
  *     node apps/factory/src/vulnerabilities/scan.ts <checkout> --trivy-pin <Dockerfile> --out <dir>
- *       [--repository <owner/name>] [--upload] [--cache <dir>]
+ *       [--repository <owner/name>] [--upload] [--cache <dir>] [--trivy <binary>]
  *
- * An item it cannot read fails the run with nothing written, so no alert closes because its item went unread, but for
+ * An item it cannot read fails the run with no results, so no alert closes because its item went unread, but for
  * another's image Trivy could not read, handed on (`ReadTarget.unread`) for deadlines.ts to carry from the state. A run
- * that passes writes `deadlines.json` (`Handoff`) for deadlines.ts. The checkout is data: nothing in it runs.
+ * that passes writes `deadlines.json` (`Handoff`) for it; `outputs` says `sarif=true` where the results are for upload.
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
@@ -32,6 +32,7 @@ import {
 } from './node.ts';
 import { PROOF } from './proof.ts';
 import { repositoryOf, splitReference } from './reference.ts';
+import { type Trivy, trivyOf, trivyRun } from './run-trivy.ts';
 import {
   categoryOf,
   type Finding,
@@ -133,7 +134,7 @@ export interface TrivyReport {
 
 /** What the scan runs, apart from its decisions, so the tests give it Trivy's JSON instead. */
 export interface Tools {
-  /** Trivy in its pinned image, with `/src` holding `src` read-only where given; its JSON report, or a throw. */
+  /** Trivy, with `/src` in its arguments standing for `src` where given; its JSON report, or a throw. */
   trivy(args: string[], src?: string): Promise<TrivyReport>;
   /** The SPDX SBOM predicates an image carries, each verified against its signer; none, or a throw, when unverified. */
   attestations(image: string, signer: string): Promise<unknown[]>;
@@ -741,21 +742,8 @@ function runLine(run: Run) {
   return `${categoryOf(run)}: ${run.results.length} results, ${items.length} ${items.length === 1 ? 'item' : 'items'}: ${items.join('; ')}`;
 }
 
-/** Trivy in its image: the registries' credentials read-only, and its cache. */
-const dockerRun = (cache: string, mounts: string[] = []) => [
-  'run',
-  '--rm',
-  '-e',
-  'DOCKER_CONFIG=/docker',
-  '-v',
-  `${process.env.DOCKER_CONFIG ?? join(process.env.HOME ?? '', '.docker')}:/docker:ro`,
-  '-v',
-  `${cache}:/cache`,
-  ...mounts.flatMap((mount) => ['-v', mount]),
-];
-
-/** The tools as the workflow has them: Trivy in its image through Docker, cosign and helm from mise. */
-export function realTools(trivyImage: string, cache: string, work: string): Tools {
+/** The tools as the workflow has them: Trivy as given, and cosign and helm from PATH. */
+export function realTools(trivy: Trivy, cache: string, work: string): Tools {
   let count = 0;
   const temp = () => mkdtempSync(join(work, 'target-'));
   return {
@@ -763,11 +751,10 @@ export function realTools(trivyImage: string, cache: string, work: string): Tool
     async trivy(args, src) {
       const out = temp();
       const name = `report-${++count}.json`;
-      await run(
-        'docker',
+      await trivyRun(
+        trivy,
+        cache,
         [
-          ...dockerRun(cache, [`${out}:/out`, ...(src ? [`${src}:/src:ro`] : [])]),
-          trivyImage,
           ...args.slice(0, 1),
           '--cache-dir',
           '/cache',
@@ -782,7 +769,7 @@ export function realTools(trivyImage: string, cache: string, work: string): Tool
           `/out/${name}`,
           ...args.slice(1),
         ],
-        { maxBuffer: 64 * 1024 * 1024 },
+        { out, ...(src ? { src } : {}) },
       );
       return JSON.parse(readFileSync(join(out, name), 'utf-8')) as TrivyReport;
     },
@@ -877,17 +864,20 @@ export const PULL: Retry = { waits: PULL_WAITS, permanent: isAnswer };
  * deleted first: Trivy keeps a database until the day its builder said the next would come (a day after it was built,
  * though one is built every six hours), so one kept would be read in place of the newest.
  */
-export async function databases(tools: Tools, trivyImage: string, cache: string) {
+export async function databases(tools: Tools, trivy: Trivy, cache: string) {
   for (const dir of DATABASE_DIRS) rmSync(join(cache, dir), { recursive: true, force: true });
   // Tried again whatever the registry says: a database's tag is pushed again every few hours, and a pull at that moment
   // may find no manifest for a few seconds.
   const pull = (args: string[]) =>
     tools.retry(() =>
-      run('docker', [...dockerRun(cache), trivyImage, 'image', '--cache-dir', '/cache', '--quiet', ...args]).catch(
-        (error: unknown) => {
-          throw new Fault(`the database could not be pulled: ${firstLine(error)}`);
-        },
-      ),
+      trivyRun(
+        trivy,
+        cache,
+        ['image', '--cache-dir', '/cache', '--quiet', ...args],
+        typeof trivy === 'string' ? {} : { out: tools.temp() },
+      ).catch((error: unknown) => {
+        throw new Fault(`the database could not be pulled: ${firstLine(error)}`);
+      }),
     );
   await pull(['--download-db-only', '--db-repository', DB_REPOSITORY]);
   await pull(['--download-java-db-only', '--java-db-repository', JAVA_DB_REPOSITORY]);
@@ -900,16 +890,17 @@ export async function main(args: string[]): Promise<number> {
     return at >= 0 ? args[at + 1] : undefined;
   };
   const [root] = args.filter(
-    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(trivy-pin|out|repository|cache)$/),
+    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(trivy-pin|out|repository|cache|trivy)$/),
   );
   const pinFile = option('--trivy-pin');
   const out = option('--out');
   const repository = option('--repository') ?? process.env.GITHUB_REPOSITORY;
   const upload = args.includes('--upload');
   const kept = option('--cache');
-  if (!root || !pinFile || !out || (upload && !repository) || (args.includes('--cache') && !kept)) {
+  const unnamed = ['--cache', '--trivy'].some((name) => args.includes(name) && !option(name));
+  if (!root || !pinFile || !out || (upload && !repository) || unnamed) {
     console.error(
-      'Usage: scan.ts <checkout> --trivy-pin <Dockerfile> --out <dir> [--repository <owner/name>] [--upload] [--cache <dir>]',
+      'Usage: scan.ts <checkout> --trivy-pin <Dockerfile> --out <dir> [--repository <owner/name>] [--upload] [--cache <dir>] [--trivy <binary>]',
     );
     console.error('An upload needs the repository: the alerts it dismisses and reopens are its own.');
     return 2;
@@ -924,11 +915,11 @@ export async function main(args: string[]): Promise<number> {
   if (kept) mkdirSync(kept, { recursive: true });
   const cache = kept ? resolve(kept) : mkdtempSync(join(resolve(out), 'cache-'));
   const work = mkdtempSync(join(resolve(out), 'work-'));
-  const tools = realTools(pin[1], cache, work);
-
+  const trivy = trivyOf(option('--trivy'), pin[1]);
+  const tools = realTools(trivy, cache, work);
   let age: number | string;
   try {
-    age = await databases(tools, pin[1], cache);
+    age = await databases(tools, trivy, cache);
   } catch (error) {
     age = `it could not be pulled: ${firstLine(error)}`;
   }
@@ -979,8 +970,7 @@ export async function main(args: string[]): Promise<number> {
   // Carried by the next step, or the run fails there: an error when this run fails on it, a warning until then.
   for (const target of unread)
     console.log(`::${passes ? 'warning' : 'error'}::Image not read: ${targetName(target)}: ${target.unread}`);
-  if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary(outcome.findings, lines, passes)}\n`);
+  writeFileSync(join(out, 'summary.md'), `${summary(outcome.findings, lines, passes)}\n`);
   if (!passes) return 1;
   // What deadlines.ts reads, before the upload: every run that passes, a proving run's too.
   writeFileSync(
@@ -995,7 +985,7 @@ export async function main(args: string[]): Promise<number> {
       join(out, 'exceptions.json'),
       JSON.stringify({ repository, excepted: Object.fromEntries(exceptions.excepted) }),
     );
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'sarif=true\n');
+    writeFileSync(join(out, 'outputs'), 'sarif=true\n');
   }
   return 0;
 }

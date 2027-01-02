@@ -219,7 +219,7 @@ const STATE = (repository: string, run: string) =>
   });
 
 /** A state held to its shape, or a `StateError` that says what is wrong: its version, or up to three places. */
-function shaped(state: unknown, repository: string, run: string, what: string): State {
+export function shaped(state: unknown, repository: string, run: string, what: string): State {
   const was = (state as { version?: unknown } | null)?.version;
   if (was !== STATE_VERSION) throw new StateError(`${what} is version ${JSON.stringify(was)}, not ${STATE_VERSION}`);
   const wrong: string[] = [];

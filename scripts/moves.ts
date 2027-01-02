@@ -2,7 +2,7 @@
  * The review gate's moves (scripts/move.ts), worked out where the gate's key is not: review.yml's `move` job runs this
  * with read-only permissions and the scan's state key alone, judges the pull requests the gate would, by the gate's own
  * code, the factory's App's alone, and hands the gate one answer for each. It posts nothing, runs nothing of the pull
- * request's, and imports no package. The key and the token leave the environment before anything else is evaluated.
+ * request's, and imports no package. Git, pnpm and mise run in the sandbox alone (scripts/sandbox.ts), without the key.
  *
  *     node scripts/moves.ts --moves                                  # in review.yml: the answers, as output
  *     node scripts/moves.ts --print [--as-app] <owner/name> <number> # by hand, with SCAN_STATE_KEY
@@ -12,9 +12,6 @@
 // First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
 
-import { mkdirSync, mkdtempDisposableSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { askedIn, MADE_ARTIFACT, MADE_FILE, type Made, namedBy, openMade } from '../apps/factory/src/github/made.ts';
 import { SCAN_SETTLES } from '../apps/factory/src/github/pin-branch.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
@@ -35,17 +32,9 @@ import {
 import { zipEntry } from '../apps/factory/src/vulnerabilities/zip.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilities.ts';
-import { askedKey, deriveOn, gitBytesIn, gitIn } from './derive.ts';
-import {
-  type Changed,
-  carriedOn,
-  exactText,
-  hunkLines,
-  namedMoves,
-  proveMove,
-  rawEntries,
-  type ScanMove,
-} from './move.ts';
+import { askedKey } from './derive.ts';
+import { derived, Underived } from './derive-in-sandbox.ts';
+import { carriedOn, namedMoves, proveMove, type ScanMove } from './move.ts';
 import {
   Answered,
   cause,
@@ -58,11 +47,21 @@ import {
   type Run,
   retrying,
 } from './review-gate.ts';
+import { GRACE_MS } from './sandbox.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
+import { type Merge, sidesOf } from './sides.ts';
 
 /** When every move's reads have ended, from the job's start: inside the job's time, with room for its answers. */
 export const MOVES_MS = 12 * 60_000;
 const STARTED = Date.now();
+
+/** The most git may take to read a merge's two sides, and the pin step to make a move's files, in seconds. */
+const SIDES_S = 180;
+const DERIVE_S = 600;
+
+/** A tool's limit, cut to what is left of the job's reads, so the sandbox ends it before the job's time does. */
+const within = (seconds: number) =>
+  Math.max(1, Math.min(seconds, Math.floor((STARTED + MOVES_MS - GRACE_MS - Date.now()) / 1000)));
 
 /** The scan's moves of a repository, and what the gate makes them as of: see the module's comment. */
 export interface ScanDay {
@@ -154,79 +153,28 @@ const read = new Map<string, ScanDay>();
 const proofs = new Map<string, MoveAnswer>();
 
 /**
- * What a merge is judged on: a pull request's head merged onto main's tip, from their merge base; or the merge queue's
- * commit for it, onto the commit it was made on, main's tip with every entry ahead of it in the queue.
- */
-export type Merge = { base: string; mergeBase: string; head: string } | { queue: string };
-
-/** Why git made no tree of a merge: it exits 1 for a conflict alone, which is an answer; anything else is its failure. */
-const unmerged = (error: { code?: unknown }, base: string) =>
-  error.code === 1 ? new Answered(`the head does not merge onto ${base.slice(0, 7)} without a conflict`) : error;
-
-/**
- * The two sides of what the merge makes, fetched as data from `source`, GitHub's copy of the repository: the commit it
- * merges onto, and the tree it makes there; and the pin step's derivation there, made as of the scan's `day`.
+ * The two sides of what the merge makes, fetched from `source`, GitHub's copy of the repository, with the text of each
+ * file of `paths` at the commit it merges onto; and the pin step's files for moves made there, as of the scan's `day`.
+ * Each is a run of the sandbox of its own, the derivation's after the sides are read.
  */
 export async function sides(
   repo: string,
   merge: Merge,
-  work: string,
+  paths: readonly string[],
   day: ScanDay,
   source = `https://github.com/${repo}.git`,
 ) {
-  const git = gitIn(join(work, 'repo'));
-  const bytes = gitBytesIn(join(work, 'repo'));
-  mkdirSync(join(work, 'repo'));
-  await git('init', '--quiet');
-  const shas = 'queue' in merge ? [merge.queue] : [...new Set([merge.base, merge.mergeBase, merge.head])];
-  // The queue's commit with the one it was made on.
-  const depth = 'queue' in merge ? '--depth=2' : '--depth=1';
-  await git('fetch', '--quiet', depth, '--no-tags', source, ...shas);
-  const sha = async (rev: string) => {
-    const said = (await git('rev-parse', '--verify', '--quiet', rev).catch(() => '')).trim();
-    if (!/^[0-9a-f]{40}$/.test(said)) throw new Error(`git names no commit ${rev}`);
-    return said;
-  };
-  let [base, tree] = ['', ''];
-  if ('queue' in merge) {
-    // What the queue merges is its commit's own tree, on its first parent: the entries ahead of it are in that parent,
-    // so the moves are made on what they leave, and a combination nothing derived is no move.
-    base = await sha(`${merge.queue}^1`);
-    tree = await sha(`${merge.queue}^{tree}`);
-  } else {
-    base = merge.base;
-    // What the merge makes: the head's change onto the base's tip, from their merge base. A conflict is no move.
-    tree = await git('merge-tree', '--write-tree', `--merge-base=${merge.mergeBase}`, merge.base, merge.head)
-      .then((stdout) => stdout.trim().split('\n')[0] ?? '')
-      .catch((error) => Promise.reject(unmerged(error, merge.base)));
-    if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('git wrote no tree of the merge');
+  const two = await sidesOf({ source, merge, paths }, within(SIDES_S));
+  if (two === 'conflict') {
+    const onto = 'queue' in merge ? merge.queue : merge.base;
+    throw new Answered(`the head does not merge onto ${onto.slice(0, 7)} without a conflict`);
   }
-  // Each blob as git stores it, its bytes: no filter or driver runs, and nothing is decoded but strictly
-  // (`exactText`), null where it is not UTF-8. A path not there is undefined.
-  const blob = (rev: string) => (path: string) =>
-    bytes('cat-file', 'blob', `${rev}:${path}`).then(
-      (stdout) => exactText(stdout),
-      () => undefined,
-    );
-  const show = (rev: string) => async (path: string) => (await blob(rev)(path)) ?? undefined;
-  const raw = await git('diff', '--raw', '--no-renames', '--no-abbrev', base, tree);
-  const changed: Changed[] = await Promise.all(
-    rawEntries(raw).map(async (entry) => ({
-      ...entry,
-      base: await blob(base)(entry.path),
-      head: await blob(tree)(entry.path),
-      rewrites: hunkLines(await git('diff', '-U0', '--no-renames', '--no-ext-diff', base, tree, '--', entry.path)),
-    })),
-  );
-  /** The pin step's files for these moves, written on a checkout of main's tip (scripts/derive.ts). */
+  const { base: commit, changed, texts } = two;
   const derive = async (moves: readonly PinStepMove[]) => {
-    const dir = join(work, 'main');
-    await git('worktree', 'add', '--quiet', '--detach', dir, base);
-    const own = join(work, 'derive');
-    mkdirSync(own);
-    return deriveOn(dir, moves, { work: own, ...derivationOf(repo, day, moves), token: SCAN_TOKEN });
+    const asked = { source, commit, moves, ...derivationOf(repo, day, moves), token: SCAN_TOKEN, undo: false };
+    return (await derived(asked, within(DERIVE_S))).files;
   };
-  return { changed, base: show(base), derive };
+  return { changed, base: (path: string) => texts.get(path), derive };
 }
 
 /**
@@ -246,7 +194,7 @@ export async function mergeOf(each: Run, pr: PullRequest, github: GitHub): Promi
   return { base, mergeBase, head: pr.head.sha };
 }
 
-/** The move a pull request's merge is by the newest scan, in a folder of its own; it throws where it cannot read what it needs. */
+/** The move a pull request's merge is by the newest scan; it throws where it cannot read or make what it needs. */
 async function proveOn(each: Run, pr: PullRequest, github: GitHub): Promise<MoveAnswer> {
   const mark = namedBy(pr.body);
   if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
@@ -258,13 +206,19 @@ async function proveOn(each: Run, pr: PullRequest, github: GitHub): Promise<Move
   const key = JSON.stringify([each.repo, merge, named]);
   const kept = proofs.get(key);
   if (kept) return byAge(kept, day.judged);
-  using work = mkdtempDisposableSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'move-'));
-  const two = await sides(each.repo, merge, work.path, day);
   // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.
   const files = [...new Set(named.flatMap((move) => move.pins.map((pin) => pin.file)))];
-  const texts = new Map(await Promise.all(files.map(async (path) => [path, await two.base(path)] as const)));
-  const base = (path: string) => texts.get(path);
-  const said = await proveMove(two.changed, named, { base, derive: two.derive, scanned: day.scanned });
+  const two = await sides(each.repo, merge, files, day);
+  // The rule refuses a move whose step throws. Only the step's own refusal is that answer: a sandbox that did not
+  // start, ran out of time or could not fetch main is a read that failed, tried again and then a wait.
+  let unmade: unknown;
+  const derive = (moves: readonly PinStepMove[]) =>
+    two.derive(moves).catch((error: unknown) => {
+      if (!(error instanceof Underived && error.refused)) unmade = error;
+      throw error;
+    });
+  const said = await proveMove(two.changed, named, { base: two.base, derive, scanned: day.scanned });
+  if (unmade !== undefined) throw unmade;
   if ('rule' in said) proofs.set(key, said);
   return byAge(said, day.judged);
 }

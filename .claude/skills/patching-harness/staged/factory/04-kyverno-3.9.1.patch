@@ -1,0 +1,13 @@
+# Test 5, Kyverno's chart: back to 3.9.1, the chart its images at v1.19.1 ran under. Staged, as main took out the comment beside the pin and the revert of the move (4822fe41) no longer applies.
+diff --git a/deploy/base/admission/kyverno.yaml b/deploy/base/admission/kyverno.yaml
+--- a/deploy/base/admission/kyverno.yaml
++++ b/deploy/base/admission/kyverno.yaml
+@@ -15,7 +15,7 @@ spec:
+   sources:
+     - repoURL: https://kyverno.github.io/kyverno
+       chart: kyverno
+-      targetRevision: 3.10.0
++      targetRevision: 3.9.1
+       helm:
+         releaseName: kyverno
+         valueFiles:

@@ -13,12 +13,14 @@ import { SCRATCH_COPY } from '../../../../../scripts/scratch-copy.ts';
 import { WORK } from '../../bin/paths.ts';
 import { bashFourOnly } from './bash.ts';
 import { SHIMS } from './environment.ts';
-import { PROGRAMS, programs } from './programs.ts';
+import { MACHINE, PROGRAMS, programs } from './programs.ts';
 import { STUBBED, stubRule } from './stubs.ts';
 import { problems } from './support.ts';
+import { MACHINE_TOOLS } from './systemd-run.ts';
 import { readWorkflow, type Workflow } from './workflow.ts';
 
-const WORKFLOWS = fileURLToPath(new URL('../../../../../.github/workflows/', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
+const WORKFLOWS = join(ROOT, '.github/workflows');
 const workflows: Workflow[] = readdirSync(WORKFLOWS)
   .filter((name) => /\.ya?ml$/.test(name))
   .sort()
@@ -109,6 +111,34 @@ describe('the runner against the repository’s workflows', () => {
       }
     }
     expect(later).toEqual([]);
+  });
+
+  it('runs the two scripts of a job that holds a secret on the Mac’s bash, with the machine’s programs they call', () => {
+    for (const name of ['locked-tools.sh', 'sandbox.sh']) {
+      const text = readFileSync(join(ROOT, 'scripts', name), 'utf8');
+      expect(bashFourOnly(text), name).toEqual([]);
+      // What the runner's `bash` stands the job's own folder in for, and systemd-run.ts after it.
+      expect(text, name).toContain(MACHINE_TOOLS);
+    }
+    const machine = readdirSync(join(SHIMS, 'machine')).filter((name) => !name.startsWith('.'));
+    expect(machine.sort()).toEqual(Object.keys(MACHINE).sort());
+    for (const name of machine)
+      expect(() => accessSync(join(SHIMS, 'machine', name), constants.X_OK), name).not.toThrow();
+    const both = ['locked-tools.sh', 'sandbox.sh'].map((name) => readFileSync(join(ROOT, 'scripts', name), 'utf8'));
+    for (const name of machine) expect(both.join('\n'), name).toMatch(new RegExp(`(^|[\\s(;|])${name}\\s`, 'm'));
+  });
+
+  it('installs, in every job with locked tools, only what the world has a stand-in for', () => {
+    const known = ['cosign', 'crane', 'helm', 'kustomize', 'mise', 'node', 'pnpm', 'trivy', 'yq'];
+    const asked = workflows.flatMap((workflow) =>
+      workflow.jobs
+        .filter((job) => !stubRule(workflow.file, job.id))
+        .flatMap((job) =>
+          job.steps.flatMap((step) => /\/?locked-tools\.sh ([\w ]+)/.exec(step.run?.value ?? '')?.[1] ?? []),
+        ),
+    );
+    expect(asked.length).toBeGreaterThan(0);
+    for (const tool of asked.flatMap((list) => list.split(' '))) expect(known).toContain(tool);
   });
 
   it('has the shims the steps call', () => {

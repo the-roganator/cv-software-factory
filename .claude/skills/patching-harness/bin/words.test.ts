@@ -272,6 +272,8 @@ describe('the gate’s words for a forgery it judged, as N3a, N3b, N4, N5 and N9
       const folder = mkdtempSync(join(tmpdir(), 'words-cosign-'));
       folders.push(folder);
       if (cosign) writeFileSync(join(folder, 'cosign'), `#!/bin/sh\n${cosign}\n`, { mode: 0o755 });
+      // By hand, where the gate starts cosign itself and not in a job's sandbox.
+      vi.stubEnv('GITHUB_ACTIONS', '');
       vi.stubEnv('PATH', cosign ? `${folder}${delimiter}/bin` : folder);
       const line = (char: string) => `- digest: ${digest(char)}`;
       const answers: [string, unknown][] = [

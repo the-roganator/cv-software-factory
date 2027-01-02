@@ -363,6 +363,9 @@ interface Command {
   line: number;
 }
 
+/** The sandbox a job with a secret runs its tools in, by its path in either checkout. */
+const SANDBOX = /(^|\/)scripts\/sandbox\.sh$/;
+
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '{', '}', '!']);
 /** The shell's own commands, which start no process. */
 const BUILTINS = new Set([
@@ -392,7 +395,7 @@ const BUILTINS = new Set([
 /**
  * The commands a bash script starts: each simple command's word, its arguments unquoted, and those in its command
  * substitutions; a case's patterns, assignments, redirections' targets and the shell's keywords are no command. A
- * command run through `sudo`, `env` or `mise exec … --` is a command of its own too.
+ * command run through `sudo`, `env`, `mise exec … --` or `scripts/sandbox.sh … --` is a command of its own too.
  */
 function shellCommands(script: string, startLine = 0): Command[] {
   type ShellToken = { word: string; line: number } | { op: string; line: number };
@@ -545,7 +548,7 @@ function shellCommands(script: string, startLine = 0): Command[] {
   }
   finish();
   const all = [...commands, ...nested];
-  // A command another starts: `sudo <command>`, `env [NAME=value]… <command>`, `mise exec … -- <command>`.
+  // A command another starts: `sudo <command>`, `env [NAME=value]… <command>`, and what follows a `--`.
   for (const command of [...all]) {
     let rest: string[] | undefined;
     if (command.word === 'sudo')
@@ -556,8 +559,8 @@ function shellCommands(script: string, startLine = 0): Command[] {
         ),
       );
     if (command.word === 'env') rest = command.args.filter((arg) => !/^[A-Za-z_]\w*=/.test(arg));
-    if (command.word === 'mise' && command.args[0] === 'exec' && command.args.includes('--'))
-      rest = command.args.slice(command.args.indexOf('--') + 1);
+    const starts = (command.word === 'mise' && command.args[0] === 'exec') || SANDBOX.test(command.word);
+    if (starts && command.args.includes('--')) rest = command.args.slice(command.args.indexOf('--') + 1);
     if (rest?.[0]) all.push({ word: rest[0], args: rest.slice(1), line: command.line });
   }
   return all;
@@ -582,7 +585,7 @@ function workspacePackages() {
   return packages;
 }
 
-/** A script a step's `node` names, from the repository's root: the factory's checkout is at `factory/` in some jobs. */
+/** A script a step names, `node`'s or its own, from the repository's root: the factory's checkout is at `factory/` in some jobs. */
 function scriptPath(arg: string) {
   const path = arg.replace(/^\$\{?GITHUB_WORKSPACE\}?\//, '');
   if (
@@ -711,6 +714,7 @@ describe('the lexer and the readers', () => {
       'if [ -d "$D" ]; then sudo chown -R "$(id -u):$(id -g)" "$D"; fi',
       'mise exec "pnpm@$version" -- node "$GITHUB_WORKSPACE/b.ts" \\',
       '  --out "$RUNNER_TEMP"',
+      'factory/scripts/sandbox.sh --read "$D" -- node "$GITHUB_WORKSPACE/c.ts" || status=$?',
     ].join('\n');
     const words = shellCommands(script)
       .map((each) => `${each.line}:${each.word}`)
@@ -729,6 +733,8 @@ describe('the lexer and the readers', () => {
         '6:chown',
         '7:mise',
         '7:node',
+        '9:factory/scripts/sandbox.sh',
+        '9:node',
       ].sort(),
     );
   });
@@ -749,6 +755,7 @@ describe('the survey', () => {
     for (const entry of [
       'apps/factory/src/vulnerabilities/scan.ts',
       'apps/factory/src/vulnerabilities/deadlines.ts',
+      'apps/factory/src/vulnerabilities/keep-state.ts',
       'apps/factory/src/vulnerabilities/coverage.ts',
       'apps/factory/src/vulnerabilities/graph.ts',
       'apps/factory/src/vulnerabilities/alerts.ts',
@@ -760,6 +767,10 @@ describe('the survey', () => {
     const files = READ.sources.map((each) => each.file);
     for (const imported of [
       'scripts/derive.ts',
+      'scripts/derive-in-sandbox.ts',
+      'scripts/sides.ts',
+      'scripts/sandbox.ts',
+      'apps/factory/src/vulnerabilities/run-trivy.ts',
       'apps/runner/src/pins.ts',
       'apps/factory/src/vulnerabilities/registry.ts',
       'apps/factory/src/vulnerabilities/inventory.ts',
@@ -852,7 +863,7 @@ describe('the survey', () => {
     for (const { step, command } of READ.commands) {
       if (BUILTINS.has(command.word)) continue;
       const where = `${step.workflow}:${step.runLine + command.line} (${step.job}${step.name ? `, "${step.name}"` : ''})`;
-      const tool = TOOLS[command.word];
+      const tool = TOOLS[command.word.includes('/') ? scriptPath(command.word) : command.word];
       if (!tool) {
         missing.push(`${where}: runs ${command.word}, which survey.ts's TOOLS does not list: ${ADD}`);
         continue;

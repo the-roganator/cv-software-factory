@@ -29,12 +29,15 @@ export const IMAGES: Record<string, string> = {
 };
 /** What `try begin` moves when not told: every deployment on the images the line's code is built into. */
 const DEFAULT_IMAGES = new Set(['factory', 'factory-runner']);
-/** The one policy a try changes; the other three are never written (AGENTS.md). */
+/** The one policy a try changes; the other three are never written (docs/COMPONENTS/ADMISSION-CONTROL.md). */
 export const POLICY = 'factory-images';
 /** Where the try's pods can be: the factory's deployments, the line's runners and the harness's attack pods. */
 export const NAMESPACES = ['factory', 'runners', 'red-team'] as const;
 const MIGRATIONS = 'packages/store/migrations/';
-/** Where a try applies nothing, whatever the branch renders there (AGENTS.md): the app, the answer key, the flags. */
+/**
+ * Where a try applies nothing, whatever the branch renders there (docs/COMPONENTS/ADMISSION-CONTROL.md): the app, the
+ * answer key, the flags.
+ */
 const UNTOUCHED_NAMESPACES = new Set(['website', 'scoreboard', 'flagd', 'argocd']);
 const VERSION = 2;
 

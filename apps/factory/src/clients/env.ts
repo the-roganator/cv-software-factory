@@ -1,6 +1,6 @@
 /**
  * The telemetry backends, found where the environment says. The defaults are the inner loop's: Prometheus, Loki and
- * Tempo reached through port-forwards (AGENTS.md). In the cluster the Deployments set the service addresses.
+ * Tempo reached through port-forwards (docs/ON-THE-HOST.md). In the cluster the Deployments set the service addresses.
  */
 import { Loki } from './loki.ts';
 import { Prometheus } from './prometheus.ts';

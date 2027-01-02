@@ -109,7 +109,7 @@ define cluster-held
 endef
 
 .DEFAULT_GOAL := help
-.PHONY: help cluster-node up down upgrade-cluster upgrade-toolchain gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status e2e zap egress admission-ready eval samples real-store bench-down tidy stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
+.PHONY: help cluster-node up down upgrade-cluster upgrade-toolchain gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status e2e e2e-in-turn zap zap-in-turn egress admission-ready eval samples real-store bench-down tidy stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
 
 help: ## List the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  \033[1m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -402,9 +402,12 @@ egress: ## Prove the fences: only the gateway, the GitHub worker and Kyverno lea
 admission-ready: ## Say whether every image the guarded namespaces run is signed, so admission control can enforce
 	scripts/admission-ready.sh
 
+# Runs a target's work in its turn: on a Mac, one set of tests runs at a time (scripts/test-lock.ts).
+IN_TURN = @node scripts/test-lock.ts "make $@" $(MAKE) --no-print-directory
+
 # All of the tests, whatever SHARD the shell or the command line says.
-check: override SHARD :=
-check: check-static check-tests ## Lint, type-check, test, build the browser code, check generated files are current, render the manifests
+check: ## Lint, type-check, test, build the browser code, check generated files are current, render the manifests
+	$(IN_TURN) check-static check-tests SHARD=
 
 # CI runs the two halves of `make check` side by side, and the tests in parts (check.yml).
 check-static: ## All of `make check` but the tests
@@ -434,6 +437,9 @@ sim: node_modules ## Run the patching simulation's scenarios (.claude/skills/pat
 # as little CPU as CI's runner, and ARGS goes to Playwright, which then runs only the console's tests: a file, a name or
 # both, ARGS='e2e/doors.spec.ts -g "<name>" --repeat-each=50'.
 e2e: ## Run every browser test CI runs, in the pinned Playwright image beside a throwaway Postgres; UPDATE=1 rewrites the snapshots
+	$(IN_TURN) e2e-in-turn
+
+e2e-in-turn:
 	@set -e; net=software-factory-e2e-$$$$; db=$$net-postgres; url=; \
 	trap 'docker rm -f -v $$db >/dev/null 2>&1 || true; docker network rm $$net >/dev/null 2>&1 || true' EXIT; \
 	trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; \
@@ -452,6 +458,9 @@ e2e: ## Run every browser test CI runs, in the pinned Playwright image beside a 
 		$$image /src/apps/console/e2e/in-docker.sh $(ARGS)
 
 zap: node_modules ## ZAP's baseline scan of the console with Martin's session, as CI runs it (Docker, and Playwright's Chromium)
+	$(IN_TURN) zap-in-turn
+
+zap-in-turn:
 	pnpm --filter @software-factory/console exec playwright install --only-shell chromium
 	pnpm --filter @software-factory/console build --logLevel warn
 	node apps/console/zap/scan.ts

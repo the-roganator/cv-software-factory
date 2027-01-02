@@ -14,6 +14,7 @@ import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
+import { takeTurn } from '../../../../scripts/test-lock.ts';
 import { EITHER, harnessAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { SCRIPTED } from '../core/scripted.ts';
 import { apart } from '../core/state.ts';
@@ -226,6 +227,8 @@ async function main(args: string[]): Promise<number> {
   const { groups, files } = pickOf([...new Set([...named, ...(picked?.tests ?? [])])]);
   const runs = together && groups.length ? [groups.flat()] : groups;
   if (!runs.length && !files.length) return 0;
+  // Before the run takes what it reads, so a file edited while it waits does not void it.
+  await takeTurn(`make sim (${[...runs.map((only) => only.join(',')), ...files].join(' · ')})`);
   const end = begin();
   say(`Running ${[...runs.map((g) => g.join(',')), ...files].join(' · ')}, at most ${jobs} at once`);
   const given = process.env.TEST_DATABASE_URL;

@@ -1,10 +1,14 @@
 import { defineConfig } from 'vitest/config';
 import { COPY_LIMIT_MS } from './packages/store/test/postgres.ts';
+import { QUICK_WORKERS, quickHere } from './scripts/test-lock.ts';
 
 export default defineConfig({
   test: {
     // The real two repositories, whatever a shell set for a try against copies (policy/repositories.ts).
     env: { LOG_LEVEL: 'silent', FACTORY_REPOSITORY: '', APP_REPOSITORY: '' },
+    // First in every project: on a Mac, one set of tests runs at a time, and a few files run by name go ahead, small.
+    globalSetup: ['scripts/test-lock.ts'],
+    ...(quickHere() && { maxWorkers: QUICK_WORKERS }),
     projects: [
       {
         extends: true,

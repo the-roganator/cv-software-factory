@@ -17,6 +17,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { startPostgres } from '../../../../packages/store/test/postgres.ts';
+import { takeTurn } from '../../../../scripts/test-lock.ts';
 import { TESTS, testIds } from '../core/catalogue.ts';
 import { CHECKOUT, simBaseline } from './baseline.ts';
 import { isVoid } from './inputs.ts';
@@ -278,6 +279,7 @@ async function main(args: string[]) {
   if (unknown.length) throw new Error(`No mutant ${unknown.join(', ')}: --list names them.`);
   const chosen = named.length ? all.filter((m) => named.includes(m.name)) : all;
 
+  await takeTurn('mutants.ts');
   // With no mutant, the checkout every simulation of this code runs in, which is made once and kept.
   const { productRoot } = simBaseline({ mutant: '' });
   const stale = unapplied(chosen, productRoot);

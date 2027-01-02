@@ -428,10 +428,11 @@ export function dependabotCarries(pull: DependencyPull, moves: readonly ReadMove
 
 /**
  * What the worker does with a pull request of Dependabot's that it does not queue: one of a workflow's pins alone is
- * Martin's to merge at every level (AGENTS.md: every workflow pin but the one the worker queues, and every third-party
- * action's); any other waits for the factory's own move, and Dependabot closes it once `main` has the version. Only a
- * pull request that carries a move is asked, and the scan lists of a workflow the images it names, never an action it
- * uses (inventory.ts): one of Dependabot's for actions alone carries no move, and is in no read.
+ * Martin's to merge at every level (every workflow pin but the one the worker queues, and every third-party action's:
+ * docs/COMPONENTS/APPROVAL-ROUTING.md); any other waits for the factory's own move, and Dependabot closes it once
+ * `main` has the version. Only a pull request that carries a move is asked, and the scan lists of a workflow the images
+ * it names, never an action it uses (inventory.ts): one of Dependabot's for actions alone carries no move, and is in no
+ * read.
  */
 export const dependabotHold = (moves: readonly ReadMove[]): PatchHold | undefined =>
   moves.length > 0 && moves.every((move) => move.pins.every((pin) => pin.file.startsWith('.github/')))

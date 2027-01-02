@@ -234,6 +234,16 @@ describe('a package’s move', () => {
     }
   });
 
+  it.each(['4.2.1', '4.2.9'])('holds a move to another major for an override where pnpm stops at %s', async (ends) => {
+    const sonic = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '5.0.0', fixed: [['5.0.0']] };
+    const { pnpm } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.0.5', ends)));
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+    await expect(writePins(dir, sonic, tools(pnpm))).rejects.toMatchObject({
+      kind: 'override',
+      message: expect.stringContaining(`sonic-boom stays at ${ends}, below its fix 5.0.0`),
+    });
+  });
+
   // vitest twice: the manifest's copy, and pino's beside it.
   const TWICE = (named: string, parents: string) => LOCK(named, parents).replaceAll('sonic-boom', 'vitest');
 

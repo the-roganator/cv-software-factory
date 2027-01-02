@@ -330,6 +330,22 @@ export async function queueOne(
     );
     return;
   }
+  // Taken out by the queue itself (a failed check, a group ahead that failed, a stack below it that changed, a conflict
+  // that has since gone: `queueOwn`), it goes in again below, up to `QUEUE_TRIES` times; then it stays out too, and a
+  // check that fails there since is not run again, as one written again would be queued as a new head.
+  if (failed && out.failures >= QUEUE_TRIES) {
+    // Said before the head is left, so a comment that could not be made is tried on the next pass, and only when the
+    // pull request does not say it already: it is made once, across restarts.
+    if (actions.comment && !(await spentSaid(github, repo, number, head)))
+      await actions.comment(repo, number, spentComment(head, failedOnQueue(queue), out.reason));
+    attempt.done = true;
+    state.note(number, head, { hold: 'queue-spent' });
+    log.warn(
+      { repo, number, head, failures: out.failures, reason: out.reason },
+      `the merge queue took the ${kind} pull request out itself ${QUEUE_TRIES} times: it waits for Martin`,
+    );
+    return;
+  }
   const waits = gate ?? checks;
   // One in the queue is the queue's to answer for: written again, it would leave it.
   if (waits && silent.length && queue.head === head && queue.queued) return state.wait(number, head, waits);
@@ -343,22 +359,6 @@ export async function queueOne(
   if (queue.head === head && queue.queued) {
     attempt.queued = true;
     state.note(number, head, { queued: true });
-    return;
-  }
-  // Out of the queue, or never in it. Taken out by the queue itself (a failed check, a group ahead that failed, a
-  // stack below it that changed, a conflict that has since gone: `queueOwn`), it goes in again, up to `QUEUE_TRIES`
-  // times.
-  if (failed && out.failures >= QUEUE_TRIES) {
-    // Said before the head is left, so a comment that could not be made is tried on the next pass, and only when the
-    // pull request does not say it already: it is made once, across restarts.
-    if (actions.comment && !(await spentSaid(github, repo, number, head)))
-      await actions.comment(repo, number, spentComment(head, failedOnQueue(queue), out.reason));
-    attempt.done = true;
-    state.note(number, head, { hold: 'queue-spent' });
-    log.warn(
-      { repo, number, head, failures: out.failures, reason: out.reason },
-      `the merge queue took the ${kind} pull request out itself ${QUEUE_TRIES} times: it waits for Martin`,
-    );
     return;
   }
   // Added by this worker and gone from the queue with no removal of the queue's own read: not added again.

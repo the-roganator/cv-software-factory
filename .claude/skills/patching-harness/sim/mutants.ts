@@ -266,6 +266,8 @@ function mutants(): Mutant[] {
 }
 
 async function main(args: string[]) {
+  // Before the mutants are read, so an edit made while it waits is in the run.
+  if (!args.includes('--list')) await takeTurn(`mutants.ts ${args.join(' ')}`);
   const all = mutants();
   if (args.includes('--list')) {
     for (const m of all) console.log(`${m.name.padEnd(24)} ${m.tests.join(', ').padEnd(14)} ${m.fault}`);
@@ -279,7 +281,6 @@ async function main(args: string[]) {
   if (unknown.length) throw new Error(`No mutant ${unknown.join(', ')}: --list names them.`);
   const chosen = named.length ? all.filter((m) => named.includes(m.name)) : all;
 
-  await takeTurn('mutants.ts');
   // With no mutant, the checkout every simulation of this code runs in, which is made once and kept.
   const { productRoot } = simBaseline({ mutant: '' });
   const stale = unapplied(chosen, productRoot);

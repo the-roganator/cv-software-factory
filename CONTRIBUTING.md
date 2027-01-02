@@ -80,7 +80,7 @@ Unit and database tests are Vitest's (`*.test.ts`, mostly in each package's `tes
 
 A set of tests takes most of a Mac, and two side by side time each other out. So on a Mac each takes its turn, whichever worktree it starts in, in the order they asked, and says on stderr which run it waits for (`scripts/test-lock.ts`):
 
-- **What waits:** `make check`, `make sim`, `make e2e`, `make zap`, the simulation's mutants, and any other `vitest` run. Each keeps its turn until it ends, and a run it starts itself shares it. One that is killed gives its turn up.
+- **What waits:** `make check`, `make sim`, `make e2e`, `make zap`, the simulation's mutants, and any other `vitest` run. Each keeps its turn until it ends, and a run it starts itself shares it. One that is killed gives its turn up once nothing it started still runs.
 - **What goes ahead:** up to ten unit or database test files run by name, `pnpm exec vitest run <file>…`, on two workers. Not the simulation's scenarios, the tests that start Chromium, or the patching rules with `HISTORIES` set.
 - **What takes no turn:** `make check-static` by itself, vitest's watch mode, and anything in CI or a container.
 

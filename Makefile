@@ -109,7 +109,7 @@ define cluster-held
 endef
 
 .DEFAULT_GOAL := help
-.PHONY: help cluster-node up down upgrade-cluster upgrade-toolchain gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status e2e e2e-in-turn zap zap-in-turn egress admission-ready eval samples real-store bench-down tidy stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
+.PHONY: help cluster-node up down upgrade-cluster upgrade-toolchain gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status sim sim-in-turn e2e e2e-in-turn zap zap-in-turn egress admission-ready eval samples real-store bench-down tidy stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
 
 help: ## List the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  \033[1m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -428,6 +428,9 @@ check-tests: ## The unit and database tests; SHARD=1/3 runs the first of three p
 	pnpm exec vitest run --project unit --project database $(if $(SHARD),--shard $(SHARD))
 
 sim: node_modules ## Run the patching simulation's scenarios (.claude/skills/patching-harness/sim), in minutes; TESTS="1 7a" runs those tests alone, CHANGED=1 those of the files changed, JOBS=4 at once; ARGS goes to vitest
+	$(IN_TURN) sim-in-turn
+
+sim-in-turn:
 	$(if $(TESTS)$(CHANGED),node .claude/skills/patching-harness/sim/run.ts $(if $(CHANGED),--changed) $(if $(JOBS),--jobs $(JOBS)) $(TESTS),pnpm exec vitest run --project simulation $(ARGS))
 
 # The browser tests run in the pinned Playwright image, so their snapshots match wherever they run, on mise.toml's Node:

@@ -222,13 +222,13 @@ async function main(args: string[]): Promise<number> {
     );
     return 2;
   }
+  // Before anything the run stands on is read, so an edit made while it waits is in it whole.
+  await takeTurn(`run.ts ${args.join(' ')}`);
   const picked = changed ? pickChanged() : undefined;
   for (const line of picked?.said ?? []) say(line);
   const { groups, files } = pickOf([...new Set([...named, ...(picked?.tests ?? [])])]);
   const runs = together && groups.length ? [groups.flat()] : groups;
   if (!runs.length && !files.length) return 0;
-  // Before the run takes what it reads, so a file edited while it waits does not void it.
-  await takeTurn(`make sim (${[...runs.map((only) => only.join(',')), ...files].join(' · ')})`);
   const end = begin();
   say(`Running ${[...runs.map((g) => g.join(',')), ...files].join(' · ')}, at most ${jobs} at once`);
   const given = process.env.TEST_DATABASE_URL;

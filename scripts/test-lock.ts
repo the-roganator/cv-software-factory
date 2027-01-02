@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One set of tests at a time on a Mac: sessions in worktrees of their own share its processors and Docker, and two sets
 // side by side time each other out. A run takes its turn before it starts, in the order the runs asked, and keeps it
-// until its process ends. CONTRIBUTING.md, "One set of tests at a time", says what waits and what does not.
+// until it ends. CONTRIBUTING.md, "One set of tests at a time", says what waits and what does not.
 //
 // The lock is the kernel's, on ~/.config/software-factory/tests.lock (TEST_LOCK for the tests), so no run that was
 // killed leaves it held. The file also names its holder, for those who wait to read.
@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { Writable } from 'node:stream';
 import type { TestProject } from 'vitest/node';
 
 interface Holder {
@@ -33,37 +34,55 @@ const lockPath = () => process.env.TEST_LOCK || join(homedir(), '.config', 'soft
 /** Whether runs take turns here: not in CI, whose runners each have one job, nor in a container, which is Linux. */
 const takesTurns = () => process.platform === 'darwin' && !process.env.CI;
 
+/** The run that had the turn last, which has it still if the lock is held. */
 function holder(path: string): Holder | undefined {
   try {
-    const read = JSON.parse(readFileSync(path, 'utf8')) as Holder;
-    process.kill(read.pid, 0);
-    return read;
+    return JSON.parse(readFileSync(path, 'utf8')) as Holder;
   } catch {
-    // Empty, half written, or a run's that has ended: no one to name.
+    // None yet, or half written.
     return undefined;
   }
 }
 
-/** Waits for this process's turn, saying on stderr whom it waits for, and keeps it until the process ends. */
-export async function takeTurn(name: string): Promise<void> {
+function runs(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Waits for this process's turn, saying on stderr whom it waits for, and keeps it until the process ends, and every
+ * process given the pipe it returns, if any.
+ */
+export async function takeTurn(name: string): Promise<Writable | undefined> {
   const path = lockPath();
-  if (!takesTurns()) return;
+  if (!takesTurns()) return undefined;
   const outer = process.env[HELD_BY];
-  if (outer && holder(path)?.pid === Number(outer)) return;
+  if (outer && holder(path)?.pid === Number(outer)) return undefined;
 
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const asked = Date.now();
-  // `cat` ends when this process does, however it ends, and lockf lets go with it. Detached, as a Ctrl-C reaches the
-  // whole process group, and the lock is kept while the run tidies up. `-k` is what makes lockf keep the order.
+  // `cat` ends once no process holds its pipe, however each ended, and lockf lets go with it. Detached, as a Ctrl-C
+  // reaches the whole process group, and the lock is kept while the run tidies up. `-k` is what makes lockf keep the
+  // order.
   const lock = spawn('/usr/bin/lockf', ['-k', path, '/bin/sh', '-c', 'echo held; exec cat >/dev/null'], {
     detached: true,
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   let said = '';
+  let ended = 0;
   const notice = setInterval(() => {
     const by = holder(path);
-    const line = by && `${by.name} in ${by.folder} (pid ${by.pid}, since ${by.since})`;
-    if (!line || line === said) return;
+    if (!by) return;
+    // Seen ended once, it may be that the next run has not put its own name here yet.
+    ended = runs(by.pid) ? 0 : ended + 1;
+    if (ended === 1) return;
+    const left = ended ? ', which was killed, though what it started still runs' : '';
+    const line = `${by.name} in ${by.folder} (pid ${by.pid}, since ${by.since})${left}`;
+    if (line === said) return;
     said = line;
     console.error(`${name} waits its turn: one set of tests runs at a time on this Mac. Running now: ${line}`);
   }, NOTICE_MS);
@@ -84,6 +103,7 @@ export async function takeTurn(name: string): Promise<void> {
   // The lock does not keep a finished run's process alive.
   lock.unref();
   for (const pipe of [lock.stdin, lock.stdout]) (pipe as unknown as { unref(): void }).unref();
+  return lock.stdin;
 }
 
 /** vitest's options that take the next word as their value, of those used here: any other word is a filter. */
@@ -119,8 +139,9 @@ if (import.meta.main) {
     console.error('usage: test-lock.ts <name> <command> [argument…]');
     process.exit(2);
   }
-  await takeTurn(name);
-  const child = spawn(command, args, { stdio: 'inherit' });
+  const turn = await takeTurn(name);
+  // The command holds the turn too, so this process killed alone does not give it up while the command runs on.
+  const child = spawn(command, args, { stdio: ['inherit', 'inherit', 'inherit', turn ?? 'ignore'] });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => child.kill(signal));
   child.once('error', (error) => {
     console.error(error.message);

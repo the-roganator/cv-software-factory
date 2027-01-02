@@ -44,9 +44,16 @@ beforeEach(() => {
   appendFileSync(log, '');
 });
 afterEach(() => {
-  for (const child of running.splice(0)) child.kill('SIGKILL');
+  for (const child of running.splice(0)) killAll(child);
   rmSync(dir, { recursive: true, force: true });
 });
+
+/** Kills a run and what it started, as the group they are. */
+function killAll(child: ChildProcess) {
+  try {
+    process.kill(-(child.pid as number), 'SIGKILL');
+  } catch {}
+}
 
 /** A run of `script` in its turn. It inherits no turn and no CI from this test's own run. */
 function run(name: string, script: string, env: Record<string, string> = {}) {
@@ -61,6 +68,7 @@ function run(name: string, script: string, env: Record<string, string> = {}) {
       ...env,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
+    detached: true,
   });
   running.push(child);
   const run = { child, said: '', ended: new Promise<number | null>((resolve) => child.once('exit', resolve)) };
@@ -101,10 +109,28 @@ describe.runIf(process.platform === 'darwin')('on a Mac', { timeout: 30_000 }, (
     await until(() => expect(second.said).toContain('waits its turn'));
     const third = run('third', held('third'));
     await until(() => expect(third.said).toContain('waits its turn'));
-    second.child.kill('SIGKILL');
-    first.child.kill('SIGKILL');
+    killAll(second.child);
+    killAll(first.child);
     await until(() => expect(started()).toEqual(['first', 'third']));
     for (const name of ['first', 'third']) go(name);
+  });
+
+  it('keeps the turn while the command runs on, though the run itself was killed', async () => {
+    const first = run(
+      'first',
+      `${held('first')}; "${process.execPath}" "${CLI}" inner /bin/sh -c 'echo inner >> "$LOG"'`,
+    );
+    await until(() => expect(started()).toEqual(['first']));
+    const second = run('second', held('second'));
+    await until(() => expect(second.said).toContain('waits its turn'));
+    first.child.kill('SIGKILL');
+    await until(() => expect(second.said).toContain('which was killed, though what it started still runs'));
+    expect(started()).toEqual(['first']);
+    // What it goes on to start has the turn too, and waits for no one.
+    go('first');
+    await until(() => expect(started()).toEqual(['first', 'inner', 'second']));
+    go('second');
+    expect(await second.ended).toBe(0);
   });
 
   it('gives a run started inside another the turn it has', async () => {

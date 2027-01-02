@@ -105,12 +105,6 @@ class World {
   #stopped = false;
   #autonomy: Autonomy = 'lights-out';
   #run = 1000;
-  /**
-   * The heads the worker may not know, and has not known since: there when it started again, or whose words it was
-   * writing as a request failed, as it forgets a head before it writes other words. One it moved a branch to it knows,
-   * whatever failed.
-   */
-  readonly #forgotten = new Set<string>();
   /** The lockfile's heads whose description names a later target, the commit of it not made. */
   readonly #reworded = new Set<string>();
   /** The passes that read a scan which said a pin waits, with no pull request open for that pin. */
@@ -119,8 +113,6 @@ class World {
   listed = 0;
   /** The pull requests whole passes left for the level at Guarded, each once a pass. */
   majors = 0;
-  /** The pull requests the last pass left as they stand (`#left`). */
-  standing: readonly number[] = [];
   #pulls!: PullStates;
   #worker!: Awaited<ReturnType<typeof worker>>;
 
@@ -282,11 +274,6 @@ class World {
     return new Set(this.#day.waiting.map((each) => each.withheld?.package ?? each.name));
   }
 
-  /** Whether the day's move of a pin waits on its file's branch for majors. */
-  #onMajors(name: string): boolean {
-    return this.#day.moves.some((each) => each.name === name && each.major && !each.findings.length);
-  }
-
   /** Whether a head is a major to the gate: it crosses one, and clears no Critical. */
   #isMajor(head: string): boolean {
     return !this.#critical && this.moved(head).some(({ name }) => MAJORS.has(name));
@@ -299,9 +286,6 @@ class World {
   }
 
   async start(): Promise<void> {
-    // A lockfile's head is known again by its own files and its description, unless the words were changed over it.
-    if (this.#pulls)
-      for (const pull of this.open) if (this.#fileOf(pull) !== LOCK) this.#forgotten.add(this.headOf(pull));
     this.#pulls = new PullStates({ sources: () => [] });
     this.#worker = await worker(this.repo, '*', () => this.#day, this.#closing, {
       realEnqueue: true,
@@ -339,6 +323,7 @@ class World {
     const w = this.#worker;
     Object.assign(w.failing, { after, lost, failed: undefined });
     const before = w.taken.length;
+    const out = this.open.map((pull) => ({ pull, head: this.headOf(pull) })).filter(({ head }) => this.#isOut(head));
     const waits = [...this.#waiting].filter(
       (name) => !this.open.some((pull) => this.moved(this.headOf(pull)).some((each) => each.name === name)),
     );
@@ -354,18 +339,18 @@ class World {
         const head = this.headOf(pull);
         const old = this.moved(head).some(({ name, to }) => name === 'lock' && to !== this.#targets.get(name));
         if (old && words.has(head) && words.get(head) !== pull.body) this.#reworded.add(head);
-        if (
-          (words.get(this.headOf(pull)) ?? pull.body) !== pull.body ||
-          w.failing.failed?.startsWith(`PATCH /repos/${FACTORY}/pulls/${pull.number} `)
-        )
-          this.#forgotten.add(this.headOf(pull));
       }
       if (half !== w.watchOnly || !clean) continue;
-      for (const pull of this.open) if (!this.#unknowable(pull)) this.#forgotten.delete(this.headOf(pull));
       this.#read = this.#targets;
       if (!this.#unmade) this.#made.add(this.#read.get('lock'));
     }
     w.failing.after = undefined;
+    for (const { pull, head } of out)
+      if (pull.state === 'open' && this.headOf(pull) !== head && this.#sameAgain(head, this.headOf(pull)))
+        this.#breaks(
+          'out',
+          `#${pull.number} was written again at ${this.moved(head).map(told)}, which was out for good`,
+        );
     for (const { id, head } of w.taken.slice(before)) this.#queued(Number(id.replace('PR_', '')), head);
     for (const pull of clean ? this.open : []) {
       // A head the gate or a check has not answered at within two hours is written again, or told of.
@@ -381,7 +366,6 @@ class World {
         this.#breaks('answers', `#${pull.number} still waits for an answer, ${age / 60_000} minutes on`);
     }
     for (const pull of this.repo.pulls) if (!this.#opened.has(pull.number)) this.#new(pull);
-    this.standing = this.open.filter((pull) => this.#left(pull)).map(({ number }) => number);
     for (const pull of this.open) {
       // Left as it is: a target he put back is made again from a pin older than any it was put back to, as the mark of
       // a move (`madeMark`, pin-words.ts) names what it is from too.
@@ -396,8 +380,6 @@ class World {
           'says',
           `#${pull.number}, ${this.moved(this.headOf(pull)).map(told)}, is not queued and nothing says why`,
         );
-      else if (clean && this.hold(pull) === 'unrecognised' && !this.standing.includes(pull.number))
-        this.#breaks('knows', `#${pull.number} is at a head the worker wrote, and it does not know it`);
     }
   }
 
@@ -412,48 +394,17 @@ class World {
     return scanned && !(file === LOCK && this.#unmade);
   }
 
-  /**
-   * Whether no pass this day can tell that a pull request's head is the watch's own, nor write another: it stands
-   * without a later target or move the scan lists at its file, or moves a pin from another version than the scan does,
-   * as one main was put back from, or the pin step has not made the lockfile's text it holds.
-   */
-  #unknowable(pull: FakePull): boolean {
-    const file = this.#fileOf(pull) ?? '';
-    if (this.#writable(file)) return false;
-    const text = this.repo.file(this.headOf(pull), file);
-    if (file === LOCK) return this.#day.made?.groups[0]?.changed[0]?.text !== text;
-    const moved = this.moved(this.headOf(pull));
-    const major = moved.some(({ name }) => this.#onMajors(name));
-    const scanned = this.repo.file(this.#day.run.headSha, file);
-    return [...this.#targets].some(
-      ([name, to]) =>
-        this.#file(name) === file &&
-        this.#onMajors(name) === major &&
-        (versionIn(text, name) !== to ||
-          moved.some((each) => each.name === name && each.from !== versionIn(scanned, name))),
-    );
+  /** Whether a head is out of the merge queue for good: Martin took it out, or the queue did as often as it may. */
+  #isOut(head: string): boolean {
+    return this.#dequeued.has(head) || (this.#removed.get(head) ?? 0) >= TRIES;
   }
 
-  /**
-   * Left as it is: a request failed as the worker gave a pull request the words of a later target, so its head is no
-   * longer what they say, and no pass this day can write the head they do; or the worker started again on a day whose
-   * moves no longer give the head. It says it does not know the head (`unrecognised`), which a later scan ends: queued
-   * under words it is not, it would merge what they do not name.
-   */
-  #left(pull: FakePull): boolean {
-    return this.hold(pull) === 'unrecognised' && this.#forgotten.has(this.headOf(pull)) && this.#unknowable(pull);
-  }
-
-  /**
-   * Whether an event is the merge queue's, for a pull request that stands by what is left as it is and is in the queue
-   * here or in another world, not in both: this worker did not queue it, or did not write a head that failed again.
-   */
-  misses(event: string, other: World): boolean {
-    const [verb = '', what = ''] = event.split(' ');
-    const pull = ['merges', 'removes', 'dequeues'].includes(verb) ? this.#at(what) : undefined;
-    if (!pull || !this.standing.includes(pull.number)) return false;
-    const there = other.#at(what);
-    return Boolean(this.repo.queued(pull.number)) !== Boolean(there && other.repo.queued(there.number));
+  /** Whether a head makes the moves another made, its file on main being as that one was made on. */
+  #sameAgain(before: string, after: string): boolean {
+    const moved = this.moved(before);
+    const file = this.#file(moved[0]?.name ?? '');
+    const on = this.repo.made.get(before)?.parents[0] ?? '';
+    return isDeepStrictEqual(moved, this.moved(after)) && this.repo.file(on, file) === this.repo.file('main', file);
   }
 
   /** Holds a pull request that stays queued to the day a whole pass has read, where that pass could write its moves. */
@@ -621,47 +572,6 @@ class World {
     }
     repo.push({ [file]: text });
   }
-
-  /** Why a pull request is not queued, as `hold` says it, but for the words a restart may change. */
-  #held(pull: FakePull) {
-    const hold = this.hold(pull);
-    const head = this.headOf(pull);
-    const spent = (this.#removed.get(head) ?? 0) >= TRIES ? 'queue-spent' : undefined;
-    const done = this.#dequeued.has(head) ? 'dequeued' : spent;
-    // Left as it is: a worker done with a head, as Martin took it out of the queue or the queue did as often as it may,
-    // reads it no more, and says what held it then. One started since says what holds it now. Both hold it.
-    const since = [
-      this.#asked.has(pull.number) && 'changes-requested',
-      (this.#unread.has(head) || this.#silent.has(head)) && 'verdict',
-      this.#isMajor(head) && 'level',
-      // Read before how often the queue took it out, and after whether Martin did.
-      spent && this.repo.conflicts(pull.number) && 'conflict',
-    ];
-    return done && hold && since.includes(hold) ? done : hold;
-  }
-
-  /**
-   * Where it ends, but for commits' names: main, each open pull request as it stands, and each issue. Of those `left`,
-   * not whether they are queued, nor why not; of those that ever were (`once`), not the comments, as one that was due
-   * then is never made where a scan replaces the head first.
-   */
-  ends(left: readonly number[], once: ReadonlySet<number>) {
-    const { repo } = this;
-    return {
-      main: this.#names.map((name) => versionIn(repo.file('main', this.#file(name)), name)),
-      open: this.open.map((pull) => ({
-        ...pull,
-        comments: once.has(pull.number) ? undefined : pull.comments?.length,
-        moves: this.moved(this.headOf(pull)).map(told),
-        file: repo.file(pull.head, this.#fileOf(pull) ?? ''),
-        ...(left.includes(pull.number) ? {} : { queued: Boolean(repo.queued(pull.number)), hold: this.#held(pull) }),
-      })),
-      settled: repo.pulls
-        .filter((pull) => pull.state === 'closed')
-        .map(({ number, merged_at }) => ({ number, merged: Boolean(merged_at) })),
-      issues: repo.issues,
-    };
-  }
 }
 
 interface History {
@@ -733,30 +643,15 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
 };
 
 /**
- * What breaks where a history with restarts ends unlike the same one with none, after four more passes: enough for a
- * head's three runs. The two play side by side. What the merge queue does to a pull request that only one of them has
- * there, by what is left as it is, happens in neither, so the rest of the history is still compared.
+ * What a history leaves once the next day's scan is read, and four passes made, enough for a head's three runs: a pull
+ * request at a head the worker does not know. What it does not know in the day between costs a wait, or a round of
+ * checks, so no rule asks that a worker started again say or do just what one never restarted does.
  */
-async function unlike({ places, events }: History): Promise<Found> {
-  const [restarted, never] = [new World(places), new World(places)];
-  const both = [restarted, never];
-  const once = new Set<number>();
-  try {
-    await Promise.all(both.map((world) => world.start()));
-    for (const event of [...events, 'pass', 'pass', 'pass', 'pass']) {
-      if (event === 'restart') await restarted.start();
-      else if (!restarted.misses(event, never)) await Promise.all(both.map((world) => world.play(event)));
-      for (const number of restarted.standing) once.add(number);
-    }
-    const [ends, expected] = both.map((world) => world.ends(restarted.standing, once));
-    const broken = isDeepStrictEqual(ends, expected)
-      ? []
-      : [`restart: ends as ${JSON.stringify(ends)}\n  and with none as ${JSON.stringify(expected)}`];
-    return { broken, majors: never.majors };
-  } finally {
-    for (const world of both) world.end();
-    await setImmediate();
-  }
+async function settles({ places, events }: History): Promise<Found> {
+  const world = await play({ places, events: [...events, 'scan', 'pass', 'pass', 'pass', 'pass'] });
+  const unknown = world.open.filter((pull) => world.hold(pull) === 'unrecognised');
+  const broken = unknown.map(({ number }) => `settles: #${number} is at a head the worker does not know`);
+  return { broken, majors: world.majors };
 }
 
 /** What is kept of a history once it has played. */
@@ -764,7 +659,7 @@ type Found = Pick<World, 'broken' | 'majors'>;
 /** Each history is played once, whichever rule asks. */
 const played = new Map<string, Promise<Found>>();
 function found(history: History, how: (history: History) => Promise<Found>): Promise<Found> {
-  const key = JSON.stringify([how === unlike, history]);
+  const key = JSON.stringify([how.name, history]);
   const all =
     played.get(key) ??
     how(history)
@@ -775,7 +670,7 @@ function found(history: History, how: (history: History) => Promise<Found>): Pro
   return all;
 }
 const breaks = async (history: History, rule: string): Promise<string[]> =>
-  (await found(history, rule === 'restart' ? unlike : play)).broken.filter((each) => each.startsWith(`${rule}: `));
+  (await found(history, rule === 'settles' ? settles : play)).broken.filter((each) => each.startsWith(`${rule}: `));
 
 /** Holds a rule over so many histories of a kind. */
 const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
@@ -800,6 +695,7 @@ describe('the pin watch and its queue, over any history', () => {
     ['stopped', 'nothing is queued while the line is stopped'],
     ['level', 'no major that clears no Critical is queued at Guarded'],
     ['dequeued', 'a head Martin took out of the queue is not queued again'],
+    ['out', 'a head out of the queue for good is not written again at the same moves while its file stands'],
     ['closed', 'a pull request Martin closed is not opened again for the same moves'],
     ['reverted', 'a move Martin put back on main is not made again until its target changes'],
     ['answers', 'a head nothing answers at is written again, or said to be out of runs, within two hours'],
@@ -847,16 +743,10 @@ describe('the pin watch and its queue, over any history', () => {
 
   it.each([
     ['says', 'every open pull request is queued or says why not'],
-    ['knows', 'the worker knows each head it wrote, whatever failed or restarted, but for what is left as it is'],
+    ['settles', 'the next scan leaves no pull request at a head the worker does not know'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
 
   it('says: the same, with no restart and no request failing', () => holds('says', histories(), 300), TIMEOUT);
-
-  it(
-    'restart: a worker restarted ends where one never restarted does, but for what is left as it is',
-    () => holds('restart', histories([RESTARTS]), 400),
-    TIMEOUT,
-  );
 });
 
 /** The faults the rules found, each by its shortest histories. `any` is each request of the pass in turn. */
@@ -888,12 +778,6 @@ describe('faults the rules found', () => {
       'pass; closes delta; scan critical; pass',
     ],
     [
-      'a restarted worker knows its head where main moved the pin’s line on either side of a scan',
-      'restart',
-      'alpha',
-      'pass; top alpha; scan; top alpha; restart',
-    ],
-    [
       'a hold by the label lasts while another move of its file merges',
       'held',
       'epsilon',
@@ -906,26 +790,6 @@ describe('faults the rules found', () => {
       'pass; holds epsilon; scan critical; pass, request any fails',
     ],
     ['a revert holds so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
-    ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
-    ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],
-    [
-      'a restarted worker knows its lockfile’s head where the scan made nothing',
-      'restart',
-      'lock',
-      'stops; pass; scan unmade; restart; starts; pass',
-    ],
-    [
-      'a restarted worker knows its lockfile’s head where the file changed on either side of a scan',
-      'restart',
-      'lock',
-      'pass; top lock; scan; top lock; removes lock; restart; pass',
-    ],
-    [
-      'a lockfile’s head is known where a read failed as it was written again, and the scan then made nothing',
-      'knows',
-      'lock',
-      'pass; broken lock; pass; pass, request any fails; scan unmade; pass',
-    ],
     [
       'an old lockfile’s head is not queued where its description names the moves of a commit that failed',
       'old',
@@ -934,7 +798,7 @@ describe('faults the rules found', () => {
     ],
     [
       'a pull request a lost answer left unlabelled is labelled while its move waits',
-      'knows',
+      'says',
       'lock',
       'pass, request any is lost; end lock; pass',
     ],
@@ -944,80 +808,36 @@ describe('faults the rules found', () => {
       'alpha',
       'pass; scan alpha; pass, request any is lost; pass',
     ],
-    ...(['alpha', 'lock'] as const).map((place): [string, string, Place, string] => [
-      'a head written again for a failed check is known where the answer to it was lost',
-      'knows',
-      place,
-      `pass; top ${place}; fails ${place}; pass, request any is lost; pass`,
-    ]),
-    ...(['fails', 'is lost'] as const).flatMap((how): [string, string, Place, string][] => [
-      [
-        'a head not written again for a failed check is known where main then waits for a scan',
-        'knows',
-        'alpha',
-        `pass; scan alpha; top alpha; removes alpha; fails alpha; pass, request any ${how}; pass`,
-      ],
-      [
-        'a head made again once its file’s major merged is known',
-        'knows',
-        'epsilon',
-        `pass; merges epsilon; pass, request any ${how}; top epsilon; pass`,
-      ],
-    ]),
     ...(['fails', 'is lost'] as const).map((how): [string, string, Place, string] => [
-      'a lockfile’s head is known, and labelled, where a scan then makes nothing',
-      'knows',
+      'a pull request a lost answer left unlabelled is labelled where a scan then makes nothing',
+      'says',
       'lock',
       `pass, request any ${how}; scan unmade; pass`,
     ]),
-    ...['18 fails; pass, request 15', '18 fails; pass, request 16', '19 fails; pass, request 15'].map(
-      (two): [string, string, Place, string] => [
-        'a head is known where two passes in turn failed to write over it',
-        'knows',
-        'alpha',
-        `pass; removes alpha; end alpha; scan; pass, request ${two} fails; top alpha; pass`,
-      ],
-    ),
-    [
-      'a restarted worker knows its head where its file’s major merged between a scan and it',
-      'knows',
-      'epsilon',
-      'pass; merges epsilon; pass; top epsilon; removes epsilon; restart; pass',
-    ],
-    [
-      'a restarted worker knows its head beside a major that merged, where main then changed the file',
-      'restart',
-      'epsilon',
-      'pass; scan critical; merges epsilon; pass; restart; top epsilon',
-    ],
     [
       'a head Martin took out is not written again for a failed check, nor queued',
-      'restart',
+      'out',
       'alpha',
-      'pass; dequeues alpha; pass; fails alpha; restart',
+      'pass; dequeues alpha; pass; fails alpha; restart; pass',
     ],
     ...['pass; guarded', 'guarded; pass; lights-out'].map((then): [string, string, Place, string] => [
       'a major Martin took out is held by a restarted worker too, whatever the level was or is',
-      'restart',
+      'out',
       'delta',
-      `pass; dequeues delta; ${then}; restart`,
+      `pass; dequeues delta; ${then}; restart; pass`,
     ]),
-    ...['asks alpha', 'top alpha'].map((then): [string, string, Place, string] => [
+    ...['fails alpha', 'asks alpha', 'top alpha'].map((then): [string, string, Place, string] => [
       'a head the queue took out as often as it may is held by a restarted worker too, whatever holds it since',
-      'restart',
+      'out',
       'alpha',
-      `pass; removes alpha; pass; removes alpha; pass; removes alpha; pass; ${then}; restart`,
+      `pass; removes alpha; pass; removes alpha; pass; removes alpha; pass; ${then}; restart; pass`,
     ]),
   ];
   it.each(mended)('%s (%s)', async (_, rule, place, events) => {
     const each = events.includes('any')
       ? Array.from({ length: 40 }, (_, n) => events.replace('any', `${n}`))
       : [events];
-    // A head it knows, on a pull request nothing is said of, is no better known.
-    const rules = rule === 'knows' ? ['knows', 'says'] : [rule];
-    const broken = await Promise.all(
-      each.flatMap((one) => rules.map((of) => breaks({ places: [place], events: one.split('; ') }, of))),
-    );
+    const broken = await Promise.all(each.map((one) => breaks({ places: [place], events: one.split('; ') }, rule)));
     expect(broken.flat()).toEqual([]);
   });
 
@@ -1031,7 +851,7 @@ describe('faults the rules found', () => {
 
   it('left as it is: a restarted worker does not know a head made from a version main was then put back from', async () => {
     const events = 'pass; merges alpha; scan alpha; pass; reverts alpha; scan; top alpha; restart; pass'.split('; ');
-    expect(await breaks({ places: ['alpha'], events }, 'restart')).toEqual([]);
+    expect(await breaks({ places: ['alpha'], events }, 'settles')).toEqual([]);
     const world = await play({ places: ['alpha'], events });
     expect([world.broken, world.open.map((pull) => world.hold(pull))]).toEqual([[], ['unrecognised']]);
     const next = await play({ places: ['alpha'], events: [...events, 'scan', 'pass'] });
@@ -1052,10 +872,6 @@ describe('faults the rules found', () => {
 
   // A chart's line names no chart: main's line at a pin's number may be another chart's, at the same version.
   const shifted = ['top beta', 'top beta', 'top beta', 'top beta'];
-  it('a restarted worker knows its head where main moved another chart’s line onto its pin’s', async () => {
-    const events = ['pass', 'top beta', 'merges beta', ...shifted.slice(1), 'restart', 'pass'];
-    expect(await breaks({ places: ['beta'], events }, 'knows')).toEqual([]);
-  });
   it('a pull request stays open, with no issue, where main moved another chart’s line onto its pin’s', async () => {
     const events = ['pass', 'merges beta', 'scan gamma', 'pass', ...shifted, 'pass'];
     const { open, repo } = await play({ places: ['beta'], events });

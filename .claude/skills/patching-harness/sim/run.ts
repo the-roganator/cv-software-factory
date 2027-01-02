@@ -14,6 +14,7 @@ import { availableParallelism, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
+import { takeTurn } from '../../../../scripts/test-lock.ts';
 import { EITHER, harnessAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { SCRIPTED } from '../core/scripted.ts';
 import { apart } from '../core/state.ts';
@@ -221,6 +222,8 @@ async function main(args: string[]): Promise<number> {
     );
     return 2;
   }
+  // Before anything the run stands on is read, so an edit made while it waits is in it whole.
+  await takeTurn(`run.ts ${args.join(' ')}`);
   const picked = changed ? pickChanged() : undefined;
   for (const line of picked?.said ?? []) say(line);
   const { groups, files } = pickOf([...new Set([...named, ...(picked?.tests ?? [])])]);

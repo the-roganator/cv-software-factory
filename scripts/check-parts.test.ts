@@ -21,7 +21,7 @@ const jobs = new Map(
 
 describe('make check in CI', () => {
   it('runs every part of make check, and nothing else of make', () => {
-    const parts = makefile.match(/^check: ([\w -]+?) ##/m)?.[1]?.split(' ') ?? [];
+    const parts = makefile.match(/^check: ##.*\n\t\$\(IN_TURN\) ([\w -]+?) SHARD=$/m)?.[1]?.split(' ') ?? [];
     expect(parts).toEqual(['check-static', 'check-tests']);
     const made = [...workflow.matchAll(/run: make (\S+)/g)].map(([, target]) => target);
     expect(made.sort()).toEqual(parts);
@@ -38,8 +38,14 @@ describe('make check in CI', () => {
     expect(jobs.get('tests')).toMatch(
       /run: make check-tests SHARD="\$SHARD"\n\s+env:\n\s+SHARD: \$\{\{ matrix\.shard \}\}/,
     );
-    // `make check` runs every shard, even with SHARD in the environment.
-    expect(makefile).toMatch(/^check: override SHARD :=$/m);
+    // `make check` runs every shard, whatever SHARD the environment or its command line gives it: the line that runs
+    // its parts, run as make runs it, with what it was given in MAKEFLAGS.
+    const parts = makefile.match(/^check: ##.*\n\t\$\(IN_TURN\) (.*)$/m)?.[1]?.split(' ') ?? [];
+    const made = spawnSync('make', ['-n', ...parts], {
+      encoding: 'utf-8',
+      env: { ...process.env, MAKEFLAGS: 'SHARD=1/3', SHARD: '2/3' },
+    });
+    expect(made.stdout).toMatch(/^pnpm exec vitest run --project unit --project database *$/m);
     expect(makefile).toMatch(
       /^\tpnpm exec vitest run --project unit --project database \$\(if \$\(SHARD\),--shard \$\(SHARD\)\)$/m,
     );

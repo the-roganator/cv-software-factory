@@ -58,8 +58,9 @@ ones too (`changed.ts`): it prints each row that matched and its tests, and name
 prose and unit tests, for which it picks nothing. `run.ts` runs one group or file for each two cores and each 4 GB of the Mac's at once, or
 `JOBS=<n>`; the rest wait, and a group's limit counts from its own start. `make sim` alone is limited by vitest.
 
-Runs go side by side on purpose, from one worktree or several: each has its own checkouts, database and folders, and
-nothing makes one wait for another but an opening they share. What a run must have is that its files stand still, so it
+On a Mac one run waits for another, and for any other set of tests (CONTRIBUTING.md, "One set of tests at a time"), as
+together they time each other out; the groups of one run go side by side. Nothing else keeps runs apart: each has its
+own checkouts, database and folders, and shares at most an opening. What a run must have is that its files stand still, so it
 takes what it reads as it starts and again as it ends, and is void, whatever its tests said, where a file differs, each
 named (`inputs.ts`): the harness's code, settings and scenarios, the mutant it is of, the files and the diff the code
 under test is made from (the app's too, with `SIM_APP_CHECKOUT`), and the commits `work/` is at. A file written during

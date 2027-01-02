@@ -76,4 +76,14 @@ Every change that adds or changes behaviour comes with tests that prove it, in t
 
 Unit and database tests are Vitest's (`*.test.ts`, mostly in each package's `test/` folder), and `make check` runs them. The browser tests run in the pinned Playwright image with `make e2e`: the console's are Playwright's, in `apps/console/e2e`, and the probes' and crawler's are Vitest's browser project, in `apps/factory/test/browser`. CI runs them all on pull requests and again in the merge queue, except where a pull request cannot change what they test: release, deploy and manifests-only pull requests skip some, as the README's [How changes land](README.md#how-changes-land) says. The pull request template asks which tests prove the change.
 
+### One set of tests at a time
+
+A set of tests takes most of a Mac, and two side by side time each other out. So on a Mac each takes its turn, whichever worktree it starts in, in the order they asked, and says on stderr which run it waits for (`scripts/test-lock.ts`):
+
+- **What waits:** `make check`, `make sim`, `make e2e`, `make zap`, the simulation's mutants, and any other `vitest` run. Each keeps its turn until it ends, and a run it starts itself shares it. One that is killed gives its turn up once nothing it started still runs.
+- **What goes ahead:** up to ten unit or database test files run by name, `pnpm exec vitest run <file>…`, on two workers. Not the simulation's scenarios, the tests that start Chromium, or the patching rules with `HISTORIES` set.
+- **What takes no turn:** `make check-static` by itself, vitest's watch mode, and anything in CI or a container.
+
+The app's repository and the patching harness take no turn either, but for the `make check` the harness runs in its copy of this repository.
+
 By contributing, you agree that your contribution is licensed under the [MIT licence](LICENSE).

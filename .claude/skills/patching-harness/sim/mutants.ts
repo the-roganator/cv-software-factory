@@ -17,6 +17,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { startPostgres } from '../../../../packages/store/test/postgres.ts';
+import { takeTurn } from '../../../../scripts/test-lock.ts';
 import { TESTS, testIds } from '../core/catalogue.ts';
 import { CHECKOUT, simBaseline } from './baseline.ts';
 import { isVoid } from './inputs.ts';
@@ -265,6 +266,8 @@ function mutants(): Mutant[] {
 }
 
 async function main(args: string[]) {
+  // Before the mutants are read, so an edit made while it waits is in the run.
+  if (!args.includes('--list')) await takeTurn(`mutants.ts ${args.join(' ')}`);
   const all = mutants();
   if (args.includes('--list')) {
     for (const m of all) console.log(`${m.name.padEnd(24)} ${m.tests.join(', ').padEnd(14)} ${m.fault}`);
